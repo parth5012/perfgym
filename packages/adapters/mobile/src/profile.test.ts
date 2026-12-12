@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detectMobileProfile } from "./profile.js";
+import { parseLayoutTime } from "./collectors/index.js";
 
 describe("detectMobileProfile", () => {
   it("exposes the Gradle invariant and the three metric commands", () => {
@@ -15,5 +16,13 @@ describe("detectMobileProfile", () => {
     expect(names).toContain("recomposition_count");
     expect(names).toContain("layout_time_ms");
     expect(names).toContain("dex_size_bytes");
+  });
+});
+
+describe("layout time parser", () => {
+  it("parses the explicit metric and a generic ms line", () => {
+    expect(parseLayoutTime("layout_time_ms: 12.5")).toBe(12.5);
+    expect(parseLayoutTime("Layout took 8 ms")).toBe(8);
+    expect(parseLayoutTime("nothing here")).toBe(0);
   });
 });

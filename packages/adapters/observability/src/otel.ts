@@ -82,7 +82,7 @@ export class OtelSpanMetricCollector implements MetricCollector {
     const durations = await this.provider();
     const dist = computeDistribution(durations, this.unit);
     // Fire-and-forget: the in-process distribution is the source of truth.
-    void maybeExportOtlp(durations, this.unit);
+    maybeExportOtlp(durations, this.unit).catch(() => {});
     return dist;
   }
 }
