@@ -52,7 +52,9 @@ export function evaluateComponentBudgets(
 ): ComponentEvaluation[] {
   return budgets.map((budget) => {
     const matching = metrics.filter(
-      (m) => m.name === budget.name && (m.selector === undefined || m.selector === budget.selector),
+      (m) =>
+        m.name === budget.name &&
+        (budget.selector === undefined || m.selector === undefined || m.selector === budget.selector),
     );
     if (matching.length === 0) {
       return { name: budget.name, passed: false, value: Number.POSITIVE_INFINITY, threshold: budget.threshold, penalty: 10 };
