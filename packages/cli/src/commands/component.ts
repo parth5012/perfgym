@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { loadConfig } from "../engine.js";
-import type { PerfGymConfig, ComponentMetric } from "../../../core/src/index.js";
+import type { PerfGymConfig, ComponentMetric, ComponentBudget } from "../../../core/src/index.js";
 import { evaluateComponentBudgets, componentPenalty } from "../../../core/src/index.js";
 
 export interface ComponentCommandOptions {
@@ -14,10 +14,30 @@ export interface ComponentCommandResult {
   penalty: number;
 }
 
+interface RawComponentMetric {
+  name: unknown;
+  renderDurationMs?: number;
+  render_duration_ms?: number;
+  phase?: string;
+  wastedRenders?: number;
+  wasted_renders?: number;
+  phaseCount?: number;
+  phase_count?: number;
+}
+
 function readMetrics(path: string): ComponentMetric[] {
-  const raw = JSON.parse(readFileSync(path, "utf8"));
-  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.components) ? raw.components : [];
-  return list.map((m: any) => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch (err) {
+    throw new Error(`invalid JSON: ${(err as Error).message}`);
+  }
+  const list: RawComponentMetric[] = Array.isArray(raw)
+    ? (raw as RawComponentMetric[])
+    : Array.isArray((raw as { components?: unknown })?.components)
+      ? ((raw as { components: RawComponentMetric[] }).components)
+      : [];
+  return list.map((m) => {
     const phaseCount = m.phaseCount ?? m.phase_count;
     return {
       name: String(m.name),
@@ -36,12 +56,12 @@ export function runComponentCommand(options: ComponentCommandOptions = {}): Comp
   } catch (err) {
     return { markdown: `Component monitoring unavailable: ${(err as Error).message}`, passed: true, penalty: 0 };
   }
-  const components = config?.components ?? [];
+  const components: ComponentBudget[] = config?.components ?? [];
   if (!components.length) {
     return { markdown: "No component budgets configured. Add `components:` to .perfgym.yaml.", passed: true, penalty: 0 };
   }
   if (!options.metricsPath) {
-    const lines = ["### Component Budgets", "", ...components.map((c: any) => `- ${c.name} (${c.selector}): ${c.metric} <= ${c.threshold}`)];
+    const lines = ["### Component Budgets", "", ...components.map((c) => `- ${c.name} (${c.selector}): ${c.metric} <= ${c.threshold}`)];
     lines.push("", "Pass `--metrics <file>` to evaluate the budgets against collected metrics.");
     return { markdown: lines.join("\n"), passed: true, penalty: 0 };
   }
