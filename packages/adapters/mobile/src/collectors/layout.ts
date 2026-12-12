@@ -13,7 +13,7 @@ export function parseLayoutTime(output: string): number {
   }
   for (const line of lines) {
     if (!/layout/i.test(line)) continue;
-    const generic = line.match(/(\d+(?:\.\d+)?)\s*ms/i);
+    const generic = line.match(/layout(?:[_\s]time)?\s*(?:took|:|=)?\s*(\d+(?:\.\d+)?)\s*ms/i);
     if (generic) return parseFloat(generic[1]);
   }
   return 0;

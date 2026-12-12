@@ -48,6 +48,8 @@ describe("parseAndMatch", () => {
       "for (let url of urls) { await fetch(url); }",
       "for (const url of urls) { log(url); const r = await fetch(url); }",
       "for (let i = 0; i < 2; i++) { fetch(i); }",
+      "while (pending) { await fetch(url); }",
+      "do { fetch(url); } while (pending);",
     ]) {
       const res = parseAndMatch(rule.pattern, src, "typescript", rule.inside);
       expect(res.error).toBeUndefined();

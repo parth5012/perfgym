@@ -428,11 +428,11 @@ Status: Done. Red→green TDD for the 4 testable CRs; 4 red tests confirmed fail
 
 ## MAP #91 wayfinder-ship follow-up — gap closure (PR on wf/91-gap-closure) — 2026-12-12 — Done
 - Map #91 was largely shipped earlier via merged PR #98, but the acceptance audit found unmet criteria in the still-open tickets #92-#96.
-- #92: added the `no-fetch-in-loop` / `no-fetch-in-loop-await` AST rules (catalog + fallback), added the preset to the web profile, and removed `node:child_process` from the bundle/Lighthouse collectors (now the `PlainExecutor` seam).
+- #92: added the `no-fetch-in-loop` AST rule (inside-relation; covers for/for-of/for-in/while/do) in the catalog and fallback, added the preset to the web profile, and removed `node:child_process` from the bundle/Lighthouse collectors (now the `PlainExecutor` seam).
 - #93: added optional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT` -> `/v1/metrics`) with a pure histogram payload builder; flame-graph collector now uses the executor seam.
 - #94: added `evaluateComponentBudgets` + `componentPenalty`; `perfgym component --metrics <file>` now evaluates budgets, reports pass/fail and the fitness penalty (exit 1 on failure).
 - #95: mobile collectors use the plain executor (Gradle is not Node), added the `layout_time_ms` metric. Compose lint rules parked (AST linter is TypeScript-only).
 - #96: cargo-bench collector uses the plain executor. Live Electron CDP collection parked (needs a running Electron/CDP endpoint).
 - Parked (need live environments): Playwright React Profiler capture (`react-profiler.ts` still throws an install hint), Electron CDP connection (`cdp-collector.ts`).
-- Verification: `npx tsc --noEmit` clean; `pnpm build` green; full `npx vitest run` green (60 files, 754 tests after council rounds).
+- Verification: `npx tsc --noEmit` clean; `pnpm build` green; full `npx vitest run` green (60 files, 755 tests after council rounds).
 - Council (named members) reviewed the PR in rounds; the OpenCode free quota blocked Hy4/DeepSeek in round 2 and Seaglass alpha is not in the catalog. Fixes from the council: inside-relation fetch-in-loop rule, worst-phase component evaluation, strict measurement parsing, timeout/truncation handling, OTLP protojson correctness, CLI selector passthrough.
