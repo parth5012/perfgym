@@ -16,6 +16,7 @@ export interface ComponentCommandResult {
 
 interface RawComponentMetric {
   name: unknown;
+  selector?: string;
   renderDurationMs?: number;
   render_duration_ms?: number;
   phase?: string;
@@ -27,11 +28,11 @@ interface RawComponentMetric {
 
 function measurement(value: unknown): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : Number.NaN;
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : Number.NaN;
+  // Decimal numeric strings only: Number("0x10") and Number("") must not pass.
+  if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) {
+    return Number(value);
   }
-  // Booleans, arrays, objects, "" and null are not measurements.
+  // Booleans, arrays, objects, hex/empty strings and null are not measurements.
   return Number.NaN;
 }
 
@@ -51,6 +52,7 @@ function readMetrics(path: string): ComponentMetric[] {
     const phaseCount = m.phaseCount ?? m.phase_count;
     return {
       name: String(m.name),
+      ...(m.selector !== undefined ? { selector: String(m.selector) } : {}),
       // Absent/null/invalid stays NaN (and fails the budget) instead of
       // becoming a passing zero; an explicit numeric 0 is preserved.
       renderDurationMs: measurement(m.renderDurationMs ?? m.render_duration_ms),

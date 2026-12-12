@@ -54,4 +54,12 @@ describe("component budgets", () => {
     expect(evaluation.passed).toBe(false);
     expect(evaluation.value).toBe(50);
   });
+
+  it("honours the selector when both sides carry one", () => {
+    const [evaluation] = evaluateComponentBudgets(
+      [{ name: "Chart", selector: "#other", renderDurationMs: 2, phase: "update", wastedRenders: 0 }],
+      [{ name: "Chart", selector: "#c", metric: "render_duration_ms", threshold: 8 }],
+    );
+    expect(evaluation.passed).toBe(false);
+  });
 });

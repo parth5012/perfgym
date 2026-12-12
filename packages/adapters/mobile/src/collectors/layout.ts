@@ -5,9 +5,13 @@ export function parseLayoutTime(output: string): number {
   // Evaluate one line at a time: a layout label on one line and a timing on a
   // different line (e.g. stdout "layout unavailable" + stderr "took 250 ms")
   // must not combine into a measurement.
-  for (const line of output.split(/\r?\n/)) {
+  const lines = output.split(/\r?\n/);
+  // The explicit metric wins wherever it appears in the stream.
+  for (const line of lines) {
     const explicit = line.match(/layout_time_ms\s*[:=]\s*(\d+(?:\.\d+)?)/i);
     if (explicit) return parseFloat(explicit[1]);
+  }
+  for (const line of lines) {
     if (!/layout/i.test(line)) continue;
     const generic = line.match(/(\d+(?:\.\d+)?)\s*ms/i);
     if (generic) return parseFloat(generic[1]);

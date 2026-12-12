@@ -82,9 +82,11 @@ export async function maybeExportOtlp(
   const env = deps.env ?? process.env;
   const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT;
   if (!endpoint) return false;
+  const base = endpoint.replace(/\/$/, "");
+  const url = base.endsWith("/v1/metrics") ? base : `${base}/v1/metrics`;
   const doFetch = deps.fetch ?? fetch;
   try {
-    const response = await doFetch(`${endpoint.replace(/\/$/, "")}/v1/metrics`, {
+    const response = await doFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(buildOtlpPayload(durations, unit)),
