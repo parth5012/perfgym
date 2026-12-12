@@ -210,7 +210,7 @@ export class BwrapExecutor implements CommandExecutor {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        resolve({ ...res, truncated: res.truncated ?? (stdoutTruncated || stderrTruncated) });
+        resolve({ ...res, truncated: res.truncated || stdoutTruncated || stderrTruncated });
       };
 
       const child = spawn(this.bwrapBinary, bwrapArgs, {

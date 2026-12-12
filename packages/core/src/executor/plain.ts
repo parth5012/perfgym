@@ -223,7 +223,7 @@ export class PlainExecutor implements CommandExecutor {
         if (forceSettleTimer !== undefined) {
           clearTimeout(forceSettleTimer);
         }
-        resolvePromise({ ...res, truncated: res.truncated ?? (stdoutTruncated || stderrTruncated) });
+        resolvePromise({ ...res, truncated: res.truncated || stdoutTruncated || stderrTruncated });
       };
 
       if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
