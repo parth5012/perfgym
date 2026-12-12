@@ -33,4 +33,8 @@ describe("execOrThrow", () => {
   it("throws when the sandbox blocked the command", async () => {
     await expect(execOrThrow(fakeExecutor({ blocked: true }), "curl")).rejects.toThrow(/blocked/);
   });
+
+  it("throws when the output was truncated", async () => {
+    await expect(execOrThrow(fakeExecutor({ truncated: true }), "big-output")).rejects.toThrow(/truncated/);
+  });
 });

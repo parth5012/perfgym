@@ -2,10 +2,17 @@ import { PlainExecutor, execOrThrow } from "@perfgym/core";
 import type { MetricCollector, MetricResult } from "@perfgym/core";
 
 export function parseLayoutTime(output: string): number {
-  const explicit = output.match(/layout_time_ms\s*[:=]\s*(\d+(?:\.\d+)?)/i);
-  if (explicit) return parseFloat(explicit[1]);
-  const generic = output.match(/layout(?:[_\s]time)?[^0-9]*(\d+(?:\.\d+)?)\s*ms/i);
-  return generic ? parseFloat(generic[1]) : 0;
+  // Evaluate one line at a time: a layout label on one line and a timing on a
+  // different line (e.g. stdout "layout unavailable" + stderr "took 250 ms")
+  // must not combine into a measurement.
+  for (const line of output.split(/\r?\n/)) {
+    const explicit = line.match(/layout_time_ms\s*[:=]\s*(\d+(?:\.\d+)?)/i);
+    if (explicit) return parseFloat(explicit[1]);
+    if (!/layout/i.test(line)) continue;
+    const generic = line.match(/(\d+(?:\.\d+)?)\s*ms/i);
+    if (generic) return parseFloat(generic[1]);
+  }
+  return 0;
 }
 
 /**

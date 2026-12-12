@@ -27,6 +27,17 @@ describe("parseAndMatch", () => {
     expect(res.matches).toHaveLength(1);
   });
 
+  it("still matches when the loop body has surrounding statements", () => {
+    const src = "for (const url of urls) {\n  log(url);\n  await fetch(url);\n}\n";
+    const res = parseAndMatch("for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }", src, "typescript");
+    expect(res.matches).toHaveLength(1);
+  });
+
+  it("does not match a fetch outside a loop", () => {
+    const res = parseAndMatch("for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }", "await fetch(url);", "typescript");
+    expect(res.matches).toHaveLength(0);
+  });
+
   it("returns empty matches for no match", () => {
     const res = parseAndMatch("baz()", "const x = 1;", "ts");
     expect(res.matches).toEqual([]);

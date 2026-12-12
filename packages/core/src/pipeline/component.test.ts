@@ -22,4 +22,24 @@ describe("component budgets", () => {
     ]);
     expect(componentPenalty(evaluations)).toBe(10);
   });
+
+  it("fails instead of treating a missing measurement as a passing zero", () => {
+    const evaluations = evaluateComponentBudgets(
+      [{ name: "Chart", renderDurationMs: Number.NaN, phase: "update", wastedRenders: Number.NaN }],
+      [
+        { name: "Chart", selector: "#c", metric: "render_duration_ms", threshold: 16 },
+        { name: "Chart", selector: "#c", metric: "wasted_renders", threshold: 16 },
+      ],
+    );
+    expect(evaluations.every((e) => !e.passed)).toBe(true);
+  });
+
+  it("preserves an explicit numeric zero", () => {
+    expect(
+      evaluateComponentBudget(
+        { name: "Chart", renderDurationMs: 0, phase: "update", wastedRenders: 0 },
+        { name: "Chart", selector: "#c", metric: "render_duration_ms", threshold: 0 },
+      ).passed,
+    ).toBe(true);
+  });
 });
