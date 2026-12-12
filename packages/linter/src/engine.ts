@@ -88,7 +88,7 @@ export class AstLinterEngine {
 
       for (const rule of this.rules) {
         const lang = rule.language ?? language;
-        const result = parseAndMatch(rule.pattern, content, lang);
+        const result = parseAndMatch(rule.pattern, content, lang, rule.inside);
         if (result.error) {
           scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${result.error}`);
           continue;

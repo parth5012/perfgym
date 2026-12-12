@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAndMatch } from "../src/matcher.js";
+import { loadDefaultRules } from "../src/rules.js";
 
 describe("parseAndMatch", () => {
   it("matches console.log calls with line/column offsets", () => {
@@ -20,22 +21,38 @@ describe("parseAndMatch", () => {
     expect(res.matches).toHaveLength(2);
   });
 
-  it("matches an awaited fetch inside a for-of loop (no-fetch-in-loop)", () => {
-    const src = "for (const url of urls) {\n  await fetch(url);\n}\n";
-    const res = parseAndMatch("for (const $VAR of $ARR) { await fetch($$$ARGS); }", src, "typescript");
-    expect(res.error).toBeUndefined();
-    expect(res.matches).toHaveLength(1);
-  });
-
-  it("still matches when the loop body has surrounding statements", () => {
-    const src = "for (const url of urls) {\n  log(url);\n  await fetch(url);\n}\n";
-    const res = parseAndMatch("for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }", src, "typescript");
-    expect(res.matches).toHaveLength(1);
+  it("matches fetch anywhere in a loop body via the inside relation", () => {
+    const inside = ["for_in_statement", "for_statement"];
+    for (const src of [
+      "for (const url of urls) {\n  await fetch(url);\n}\n",
+      "for (const url of urls) {\n  log(url);\n  await fetch(url);\n}\n",
+      "for (const url of urls) {\n  await fetch(url);\n  log(url);\n}\n",
+      "for (const url of urls) {\n  const r = await fetch(url);\n}\n",
+    ]) {
+      const res = parseAndMatch("fetch($$$ARGS)", src, "typescript", inside);
+      expect(res.error).toBeUndefined();
+      expect(res.matches).toHaveLength(1);
+    }
   });
 
   it("does not match a fetch outside a loop", () => {
-    const res = parseAndMatch("for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }", "await fetch(url);", "typescript");
+    const res = parseAndMatch("fetch($$$ARGS)", "await fetch(url);", "typescript", ["for_in_statement", "for_statement"]);
     expect(res.matches).toHaveLength(0);
+  });
+
+  it("the shipped catalog rule fires on every loop body shape", () => {
+    const rule = loadDefaultRules().find((r) => r.id === "no-fetch-in-loop")!;
+    expect(rule.inside).toBeDefined();
+    for (const src of [
+      "for (const url of urls) { fetch(url); }",
+      "for (let url of urls) { await fetch(url); }",
+      "for (const url of urls) { log(url); const r = await fetch(url); }",
+      "for (let i = 0; i < 2; i++) { fetch(i); }",
+    ]) {
+      const res = parseAndMatch(rule.pattern, src, "typescript", rule.inside);
+      expect(res.error).toBeUndefined();
+      expect(res.matches.length).toBeGreaterThan(0);
+    }
   });
 
   it("returns empty matches for no match", () => {

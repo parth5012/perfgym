@@ -196,7 +196,7 @@ export class MxcExecutor implements CommandExecutor {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        resolve(res);
+        resolve({ ...res, truncated: res.truncated ?? (stdoutTruncated || stderrTruncated) });
       };
 
       const child = spawn(this.wxcBinary, mxcArgs, {

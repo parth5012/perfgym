@@ -18,6 +18,7 @@ export const RuleSchema = z.object({
   action: z.enum(["disqualify", "penalize"]).optional(),
   pattern: z.string().min(1),
   language: z.string().optional(),
+  inside: z.union([z.string(), z.array(z.string())]).optional(),
 });
 
 export type ParsedRule = z.infer<typeof RuleSchema>;
@@ -105,15 +106,8 @@ const FALLBACK_DEFAULT_RULES: AstRule[] = [
     severity: "error",
     penalty: 50,
     action: "penalize",
-    pattern: "for (const $VAR of $ARR) { $$$BEFORE; fetch($$$ARGS); }",
-  },
-  {
-    id: "no-fetch-in-loop-await",
-    message: "Avoid serial network fetches inside loops; batch or use Promise.all",
-    severity: "error",
-    penalty: 50,
-    action: "penalize",
-    pattern: "for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }",
+    pattern: "fetch($$$ARGS)",
+    inside: ["for_in_statement", "for_statement"],
   },
   {
     id: "no-unindexed-filter",

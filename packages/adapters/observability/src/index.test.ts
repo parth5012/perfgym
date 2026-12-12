@@ -17,9 +17,10 @@ describe("otlp export", () => {
     const histogram = payload.resourceMetrics[0].scopeMetrics[0].metrics[0].histogram;
     expect(histogram.aggregationTemporality).toBe(1);
     const dp = histogram.dataPoints[0];
-    expect(dp.count).toBe(3);
+    expect(dp.count).toBe("3");
     expect(dp.sum).toBe(6);
     expect(dp.max).toBe(3);
+    expect(dp.bucketCounts).toEqual(["3"]);
     expect(dp.timeUnixNano).toBe("123");
     expect(dp.startTimeUnixNano).toBe("123");
   });

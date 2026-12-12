@@ -11,6 +11,8 @@ export interface ComponentMetric {
   phase: "mount" | "update";
   wastedRenders: number;
   phaseCount?: number;
+  /** Optional DOM selector; when present it must match the budget's selector. */
+  selector?: string;
 }
 
 export interface ComponentEvaluation {
@@ -39,19 +41,28 @@ export function evaluateComponentBudget(
 
 /**
  * Evaluate every configured budget against the collected component metrics
- * (Map 15, #94). A budget with no matching metric is reported as failed with
- * the metric's default value so a missing collection never silently passes.
+ * (Map 15, #94). Matching is by name (and selector when both sides carry
+ * one); a budget with no matching metric is reported as failed. When several
+ * metrics share a name (e.g. mount and update phases), the WORST one decides
+ * so an over-budget phase can never be hidden by a passing one.
  */
 export function evaluateComponentBudgets(
   metrics: ComponentMetric[],
   budgets: ComponentBudget[],
 ): ComponentEvaluation[] {
   return budgets.map((budget) => {
-    const metric = metrics.find((m) => m.name === budget.name);
-    if (!metric) {
+    const matching = metrics.filter(
+      (m) => m.name === budget.name && (m.selector === undefined || m.selector === budget.selector),
+    );
+    if (matching.length === 0) {
       return { name: budget.name, passed: false, value: Number.POSITIVE_INFINITY, threshold: budget.threshold, penalty: 10 };
     }
-    return evaluateComponentBudget(metric, budget);
+    const evaluations = matching.map((metric) => evaluateComponentBudget(metric, budget));
+    return evaluations.reduce((worst, e) => {
+      if (!e.passed && worst.passed) return e;
+      if (e.passed && !worst.passed) return worst;
+      return e.value > worst.value ? e : worst;
+    });
   });
 }
 

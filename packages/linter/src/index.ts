@@ -13,6 +13,12 @@ export interface AstRule {
   pattern: string;
   action?: "disqualify" | "penalize";
   language?: string;
+  /**
+   * Optional AST kinds the match must be nested inside (ast-grep `inside`
+   * relation). Lets a pattern like `fetch($$$)` fire anywhere in a loop body
+   * without encoding brittle multi-statement block shapes.
+   */
+  inside?: string | string[];
 }
 
 export { AstLinterEngine } from "./engine.js";
