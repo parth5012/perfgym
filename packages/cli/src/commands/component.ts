@@ -26,9 +26,13 @@ interface RawComponentMetric {
 }
 
 function measurement(value: unknown): number {
-  if (value === null || value === undefined) return Number.NaN;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : Number.NaN;
+  if (typeof value === "number") return Number.isFinite(value) ? value : Number.NaN;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : Number.NaN;
+  }
+  // Booleans, arrays, objects, "" and null are not measurements.
+  return Number.NaN;
 }
 
 function readMetrics(path: string): ComponentMetric[] {
@@ -69,7 +73,13 @@ export function runComponentCommand(options: ComponentCommandOptions = {}): Comp
   }
   const components: ComponentBudget[] = config?.components ?? [];
   if (!components.length) {
-    return { markdown: "No component budgets configured. Add `components:` to .perfgym.yaml.", passed: true, penalty: 0 };
+    // An explicit evaluation with nothing configured must not report success.
+    const failed = Boolean(options.metricsPath);
+    return {
+      markdown: "No component budgets configured. Add `components:` to .perfgym.yaml.",
+      passed: !failed,
+      penalty: 0,
+    };
   }
   if (!options.metricsPath) {
     const lines = ["### Component Budgets", "", ...components.map((c) => `- ${c.name} (${c.selector}): ${c.metric} <= ${c.threshold}`)];

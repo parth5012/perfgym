@@ -61,6 +61,9 @@ export async function execOrThrow(
   if (result.blocked) {
     throw new Error(`Command blocked by sandbox backend '${result.backend}': ${command}`);
   }
+  if (result.timedOut) {
+    throw new Error(`Command timed out: ${command}`);
+  }
   if (result.truncated) {
     throw new Error(`Command output was truncated at the capture cap; refusing to treat it as complete: ${command}`);
   }

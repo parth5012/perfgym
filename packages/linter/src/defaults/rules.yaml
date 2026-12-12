@@ -63,14 +63,8 @@ rules:
     severity: "error"
     penalty: 50
     action: "penalize"
-    pattern: "for (const $VAR of $ARR) { $$$BEFORE; fetch($$$ARGS); }"
-
-  - id: no-fetch-in-loop-await
-    message: "Avoid serial network fetches inside loops; batch or use Promise.all"
-    severity: "error"
-    penalty: 50
-    action: "penalize"
-    pattern: "for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }"
+    pattern: "fetch($$$ARGS)"
+    inside: ["for_in_statement", "for_statement"]
 
   - id: no-unindexed-filter
     message: "Found in-memory array filtering on database collections"

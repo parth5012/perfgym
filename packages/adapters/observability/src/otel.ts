@@ -17,6 +17,18 @@ export function buildOtlpPayload(
   nowUnixNano: bigint = BigInt(Date.now()) * 1_000_000n,
 ): Record<string, unknown> {
   const sum = durations.reduce((a, b) => a + b, 0);
+  let min = 0;
+  let max = 0;
+  if (durations.length > 0) {
+    min = durations[0];
+    max = durations[0];
+    // reduce, not Math.min(...spread): the spread overflows the stack on
+    // large span batches (hundreds of thousands of samples).
+    for (const d of durations) {
+      if (d < min) min = d;
+      if (d > max) max = d;
+    }
+  }
   const timestamp = nowUnixNano.toString();
   return {
     resourceMetrics: [
@@ -38,11 +50,12 @@ export function buildOtlpPayload(
                     {
                       startTimeUnixNano: timestamp,
                       timeUnixNano: timestamp,
-                      count: durations.length,
+                      // protojson encodes uint64 as strings.
+                      count: String(durations.length),
                       sum,
-                      min: durations.length ? Math.min(...durations) : 0,
-                      max: durations.length ? Math.max(...durations) : 0,
-                      bucketCounts: [durations.length],
+                      min,
+                      max,
+                      bucketCounts: [String(durations.length)],
                       explicitBounds: [],
                     },
                   ],
@@ -75,6 +88,7 @@ export async function maybeExportOtlp(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(buildOtlpPayload(durations, unit)),
+      signal: AbortSignal.timeout(5000),
     });
     return response.ok;
   } catch {

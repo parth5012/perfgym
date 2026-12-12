@@ -42,4 +42,16 @@ describe("component budgets", () => {
       ).passed,
     ).toBe(true);
   });
+
+  it("uses the worst phase when several metrics share a name", () => {
+    const [evaluation] = evaluateComponentBudgets(
+      [
+        { name: "Chart", renderDurationMs: 2, phase: "mount", wastedRenders: 0 },
+        { name: "Chart", renderDurationMs: 50, phase: "update", wastedRenders: 0 },
+      ],
+      [{ name: "Chart", selector: "#c", metric: "render_duration_ms", threshold: 8 }],
+    );
+    expect(evaluation.passed).toBe(false);
+    expect(evaluation.value).toBe(50);
+  });
 });

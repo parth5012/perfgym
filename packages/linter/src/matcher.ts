@@ -68,13 +68,24 @@ function toLang(language: string): string {
 export function parseAndMatch(
   pattern: string,
   sourceCode: string,
-  language: MatcherLanguage
+  language: MatcherLanguage,
+  inside?: string | string[]
 ): ParseAndMatchResult {
   try {
     const lang = toLang(language);
     const root: SgRoot = parse(lang as never, sourceCode);
     const sgRoot = root.root();
-    const nodes = sgRoot.findAll(pattern);
+    const kinds = inside === undefined ? [] : Array.isArray(inside) ? inside : [inside];
+    const matcher =
+      kinds.length === 0
+        ? pattern
+        : {
+            rule: {
+              pattern,
+              inside: kinds.length === 1 ? { kind: kinds[0], stopBy: "end" } : { any: kinds.map((kind) => ({ kind })), stopBy: "end" },
+            },
+          };
+    const nodes = sgRoot.findAll(matcher as never);
     const matches: AstMatch[] = nodes.map((node) => {
       const range = node.range();
       return {

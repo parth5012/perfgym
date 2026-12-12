@@ -2,8 +2,11 @@ import { PlainExecutor, execOrThrow } from "@perfgym/core";
 import type { MetricCollector, MetricResult } from "@perfgym/core";
 
 export function parseRecompositionCount(output: string): number {
-  const m = output.match(/recomposition[s]?\s*[:=]\s*(\d+)/i);
-  return m ? parseInt(m[1], 10) : 0;
+  for (const line of output.split(/\r?\n/)) {
+    const m = line.match(/recomposition[s]?\s*[:=]\s*(\d+)/i);
+    if (m) return parseInt(m[1], 10);
+  }
+  return 0;
 }
 
 /**
