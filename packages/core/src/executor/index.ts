@@ -44,6 +44,28 @@ export interface CommandExecutor {
   ): { granted: boolean; reason?: string };
 }
 
+/**
+ * Map 15: run a command through the executor seam and fail loudly on a
+ * sandbox block or a non-zero exit. Adapters use this instead of spawning
+ * `child_process` directly, so every external command goes through one
+ * capability-checked path.
+ */
+export async function execOrThrow(
+  executor: CommandExecutor,
+  command: string,
+  options?: ExecOptions
+): Promise<ExecResult> {
+  const result = await executor.exec(command, options);
+  if (result.blocked) {
+    throw new Error(`Command blocked by sandbox backend '${result.backend}': ${command}`);
+  }
+  if (result.code !== 0) {
+    const detail = result.stderr.trim().slice(0, 500);
+    throw new Error(`Command failed (exit ${result.code}): ${command}${detail ? `\n${detail}` : ""}`);
+  }
+  return result;
+}
+
 export * from "./plain.js";
 export * from "./node-permission.js";
 export * from "./mxc.js";

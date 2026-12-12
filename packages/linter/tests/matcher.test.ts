@@ -20,6 +20,13 @@ describe("parseAndMatch", () => {
     expect(res.matches).toHaveLength(2);
   });
 
+  it("matches an awaited fetch inside a for-of loop (no-fetch-in-loop)", () => {
+    const src = "for (const url of urls) {\n  await fetch(url);\n}\n";
+    const res = parseAndMatch("for (const $VAR of $ARR) { await fetch($$$ARGS); }", src, "typescript");
+    expect(res.error).toBeUndefined();
+    expect(res.matches).toHaveLength(1);
+  });
+
   it("returns empty matches for no match", () => {
     const res = parseAndMatch("baz()", "const x = 1;", "ts");
     expect(res.matches).toEqual([]);

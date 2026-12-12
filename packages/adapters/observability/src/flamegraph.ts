@@ -1,9 +1,5 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { PlainExecutor, execOrThrow, computeBenchmarkDistribution } from "@perfgym/core";
 import type { MetricCollector, BenchmarkDistribution } from "@perfgym/core";
-import { computeDistribution } from "./stats.js";
-
-const execAsync = promisify(exec);
 
 export function parseDurations(output: string): number[] {
   const matches = output.match(/(?:duration_ms|ms)\s*[:=]\s*(-?\d+(?:\.\d+)?)/gi) ?? [];
@@ -15,15 +11,20 @@ export function parseDurations(output: string): number[] {
     .filter((n) => Number.isFinite(n));
 }
 
+/**
+ * Profiler commands (node --prof, py-spy, cargo-flamegraph) are not Node
+ * processes, so the observability adapter uses the plain executor (Map 15, #93).
+ */
 export class CpuFlameGraphCollector implements MetricCollector {
   readonly name = "flamegraph";
+  private readonly executor = new PlainExecutor();
 
   constructor(private readonly command: string, private readonly unit: string = "ms") {}
 
   async collect(): Promise<BenchmarkDistribution> {
-    const { stdout, stderr } = await execAsync(this.command, { timeout: 30000 });
+    const { stdout, stderr } = await execOrThrow(this.executor, this.command, { timeoutMs: 30000 });
     const samples = parseDurations(`${stdout}\n${stderr}`);
     if (samples.length === 0) throw new Error("no durations parsed");
-    return computeDistribution(samples, this.unit);
+    return computeBenchmarkDistribution(samples, this.unit);
   }
 }

@@ -36,3 +36,26 @@ export function evaluateComponentBudget(
   const passed = value <= budget.threshold;
   return { name: budget.name, passed, value, threshold: budget.threshold, penalty: passed ? 0 : 10 };
 }
+
+/**
+ * Evaluate every configured budget against the collected component metrics
+ * (Map 15, #94). A budget with no matching metric is reported as failed with
+ * the metric's default value so a missing collection never silently passes.
+ */
+export function evaluateComponentBudgets(
+  metrics: ComponentMetric[],
+  budgets: ComponentBudget[],
+): ComponentEvaluation[] {
+  return budgets.map((budget) => {
+    const metric = metrics.find((m) => m.name === budget.name);
+    if (!metric) {
+      return { name: budget.name, passed: false, value: Number.POSITIVE_INFINITY, threshold: budget.threshold, penalty: 10 };
+    }
+    return evaluateComponentBudget(metric, budget);
+  });
+}
+
+/** Total fitness penalty contributed by failed component budgets. */
+export function componentPenalty(evaluations: ComponentEvaluation[]): number {
+  return evaluations.reduce((sum, e) => sum + (e.passed ? 0 : e.penalty), 0);
+}

@@ -100,6 +100,22 @@ const FALLBACK_DEFAULT_RULES: AstRule[] = [
     pattern: "for ($VAR of $ARR) { $$$BEFORE; await $FUNC($$$ARGS); $$$AFTER; }",
   },
   {
+    id: "no-fetch-in-loop",
+    message: "Avoid network fetches inside loops; batch or use Promise.all",
+    severity: "error",
+    penalty: 50,
+    action: "penalize",
+    pattern: "for (const $VAR of $ARR) { fetch($$$ARGS); }",
+  },
+  {
+    id: "no-fetch-in-loop-await",
+    message: "Avoid serial network fetches inside loops; batch or use Promise.all",
+    severity: "error",
+    penalty: 50,
+    action: "penalize",
+    pattern: "for (const $VAR of $ARR) { await fetch($$$ARGS); }",
+  },
+  {
     id: "no-unindexed-filter",
     message: "Found in-memory array filtering on database collections",
     severity: "warning",
