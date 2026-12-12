@@ -763,10 +763,11 @@ memoryCommand
 
 program
   .command("component")
-  .description("Show configured component budgets (model only; fitness integration pending)")
+  .description("Show configured component budgets, or evaluate them against collected metrics")
+  .option("--metrics <file>", "Collected component-metrics JSON to evaluate budgets against")
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
-  .action((options: OutputOptions) => {
+  .action((options: OutputOptions & { metrics?: string }) => {
     let formatter: OutputFormatter;
     try {
       formatter = resolveFormatter(options);
@@ -775,9 +776,10 @@ program
       return;
     }
     applyColorPolicy(formatter, options);
-    const res = runComponentCommand();
+    const res = runComponentCommand({ metricsPath: options.metrics });
+    if (!res.passed) process.exitCode = 1;
     if (formatter.format === "json") {
-      write(JSON.stringify({ markdown: res.markdown }, null, 2));
+      write(JSON.stringify({ markdown: res.markdown, passed: res.passed, penalty: res.penalty }, null, 2));
     } else {
       write(render(formatter, res.markdown, options));
     }

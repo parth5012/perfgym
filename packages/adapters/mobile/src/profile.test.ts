@@ -1,0 +1,19 @@
+import { describe, it, expect } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { detectMobileProfile } from "./profile.js";
+
+describe("detectMobileProfile", () => {
+  it("exposes the Gradle invariant and the three metric commands", () => {
+    const root = mkdtempSync(join(tmpdir(), "mobile-"));
+    writeFileSync(join(root, "build.gradle.kts"), "");
+    const profile = detectMobileProfile(root);
+    expect(profile.name).toBe("android-mobile");
+    expect(profile.defaultInvariantCommand).toBe("./gradlew test");
+    const names = profile.defaultMetricCommands.map((m) => m.name);
+    expect(names).toContain("recomposition_count");
+    expect(names).toContain("layout_time_ms");
+    expect(names).toContain("dex_size_bytes");
+  });
+});

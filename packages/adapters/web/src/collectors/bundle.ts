@@ -1,8 +1,5 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { PlainExecutor, execOrThrow } from "@perfgym/core";
 import type { MetricCollector, MetricResult } from "@perfgym/core";
-
-const execAsync = promisify(exec);
 
 export function parseBundleSize(output: string): number {
   const bytesMatch = output.match(/(\d[\d,]*)\s*bytes/i);
@@ -21,11 +18,12 @@ export function parseBundleSize(output: string): number {
 
 export class BundleCollector implements MetricCollector {
   readonly name = "bundle";
+  private readonly executor = new PlainExecutor();
 
   constructor(private readonly command: string) {}
 
   async collect(): Promise<MetricResult> {
-    const { stdout, stderr } = await execAsync(this.command, { timeout: 30000 });
+    const { stdout, stderr } = await execOrThrow(this.executor, this.command, { timeoutMs: 30000 });
     const bytes = parseBundleSize(`${stdout}\n${stderr}`);
     if (bytes <= 0) throw new Error("bundle size not found");
     return { name: "bundle_bytes", value: bytes, unit: "bytes", improved: false, deltaPercent: 0 };

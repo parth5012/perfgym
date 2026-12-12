@@ -17,8 +17,11 @@ export function detectMobileProfile(root: string): MobilePlatformProfile {
     defaultInvariantCommand: "./gradlew test",
     defaultMetricCommands: [
       { name: "recomposition_count", command: "./gradlew benchmark", goal: "minimize", weight: 0.4, unit: "count" },
-      { name: "dex_size_bytes", command: "./gradlew assembleRelease", goal: "minimize", weight: 0.6, unit: "bytes" },
+      { name: "layout_time_ms", command: "./gradlew benchmark", goal: "minimize", weight: 0.3, unit: "ms" },
+      { name: "dex_size_bytes", command: "./gradlew assembleRelease", goal: "minimize", weight: 0.3, unit: "bytes" },
     ],
+    // Compose state-stability lint rules are parked: the AST linter is
+    // TypeScript-only and @ast-grep/napi has no Kotlin grammar wired (Map 15, #95).
     rulePresets: [],
   };
 }

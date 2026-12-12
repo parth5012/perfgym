@@ -1,8 +1,5 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { PlainExecutor, execOrThrow } from "@perfgym/core";
 import type { MetricCollector, MetricResult } from "@perfgym/core";
-
-const execAsync = promisify(exec);
 
 export interface LighthouseScores {
   performance: number;
@@ -29,11 +26,12 @@ export function parseLighthouseScores(output: string): LighthouseScores {
 
 export class LighthouseCollector implements MetricCollector {
   readonly name = "lighthouse";
+  private readonly executor = new PlainExecutor();
 
   constructor(private readonly command: string) {}
 
   async collect(): Promise<MetricResult> {
-    const { stdout, stderr } = await execAsync(this.command, { timeout: 60000 });
+    const { stdout, stderr } = await execOrThrow(this.executor, this.command, { timeoutMs: 60000 });
     const raw = stdout || stderr;
     const scores = parseLighthouseScores(raw);
     if (!raw.includes("\"categories\"")) throw new Error("lighthouse output unparseable");

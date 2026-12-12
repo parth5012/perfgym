@@ -12,6 +12,7 @@ describe("detectWebProfile", () => {
     expect(profile.name).toBe("vite-web");
     expect(profile.defaultInvariantCommand).toBe("npm test");
     expect(profile.rulePresets).toContain("no-await-in-loops");
+    expect(profile.rulePresets).toContain("no-fetch-in-loop");
   });
 
   it("detects next profile globs", () => {

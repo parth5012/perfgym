@@ -1,9 +1,5 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { PlainExecutor, execOrThrow, computeBenchmarkDistribution } from "@perfgym/core";
 import type { MetricCollector, BenchmarkDistribution } from "@perfgym/core";
-import { computeBenchmarkDistribution } from "@perfgym/core";
-
-const execAsync = promisify(exec);
 
 export function parseCargoBenchJson(output: string): number[] {
   const samples: number[] = [];
@@ -16,11 +12,16 @@ export function parseCargoBenchJson(output: string): number[] {
   return samples;
 }
 
+/**
+ * cargo is not a Node process, so the desktop adapter uses the plain
+ * executor rather than the Node-permission backend (Map 15, #96).
+ */
 export class RustCargoBenchCollector implements MetricCollector {
   readonly name = "cargo-bench";
+  private readonly executor = new PlainExecutor();
   constructor(private readonly command: string) {}
   async collect(): Promise<BenchmarkDistribution> {
-    const { stdout } = await execAsync(this.command, { timeout: 30000 });
+    const { stdout } = await execOrThrow(this.executor, this.command, { timeoutMs: 30000 });
     const samples = parseCargoBenchJson(stdout);
     if (samples.length === 0) throw new Error("no cargo bench samples parsed");
     const msSamples = samples.map((s) => s / 1e6);

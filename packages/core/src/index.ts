@@ -226,7 +226,10 @@ export interface PerfGymConfig {
     pruneBranches?: boolean;
   };
   /**
-   * Component-level budgets (Map 15). Model only; fitness integration pending.
+   * Component-level budgets (Map 15). Evaluated by `perfgym component
+   * --metrics <file>`, which reports pass/fail and the fitness penalty;
+   * automatic capture during `step` still needs the Playwright React
+   * Profiler driver.
    */
   components?: Array<{
     name: string;
