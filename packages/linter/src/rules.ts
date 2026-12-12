@@ -105,7 +105,7 @@ const FALLBACK_DEFAULT_RULES: AstRule[] = [
     severity: "error",
     penalty: 50,
     action: "penalize",
-    pattern: "for (const $VAR of $ARR) { fetch($$$ARGS); }",
+    pattern: "for (const $VAR of $ARR) { $$$BEFORE; fetch($$$ARGS); }",
   },
   {
     id: "no-fetch-in-loop-await",
@@ -113,7 +113,7 @@ const FALLBACK_DEFAULT_RULES: AstRule[] = [
     severity: "error",
     penalty: 50,
     action: "penalize",
-    pattern: "for (const $VAR of $ARR) { await fetch($$$ARGS); }",
+    pattern: "for (const $VAR of $ARR) { $$$BEFORE; await fetch($$$ARGS); }",
   },
   {
     id: "no-unindexed-filter",

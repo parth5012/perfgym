@@ -32,6 +32,8 @@ export interface ExecResult {
   durationMs: number;
   timedOut: boolean;
   blocked: boolean; // the backend denied or killed the command
+  /** The capture hit the per-stream size cap; output after the cut is missing. */
+  truncated?: boolean;
   backend: string;
 }
 
@@ -58,6 +60,9 @@ export async function execOrThrow(
   const result = await executor.exec(command, options);
   if (result.blocked) {
     throw new Error(`Command blocked by sandbox backend '${result.backend}': ${command}`);
+  }
+  if (result.truncated) {
+    throw new Error(`Command output was truncated at the capture cap; refusing to treat it as complete: ${command}`);
   }
   if (result.code !== 0) {
     const detail = result.stderr.trim().slice(0, 500);

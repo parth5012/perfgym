@@ -24,5 +24,6 @@ describe("layout time parser", () => {
     expect(parseLayoutTime("layout_time_ms: 12.5")).toBe(12.5);
     expect(parseLayoutTime("Layout took 8 ms")).toBe(8);
     expect(parseLayoutTime("nothing here")).toBe(0);
+    expect(parseLayoutTime("layout unavailable\nbenchmark took 250 ms")).toBe(0);
   });
 });

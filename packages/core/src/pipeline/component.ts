@@ -31,9 +31,9 @@ export function evaluateComponentBudget(
       : budget.metric === "wasted_renders"
         ? metric.wastedRenders
         : budget.metric === "phase_count"
-          ? (metric.phaseCount ?? 1)
+          ? (metric.phaseCount ?? Number.NaN)
           : metric.renderDurationMs;
-  const passed = value <= budget.threshold;
+  const passed = Number.isFinite(value) && value <= budget.threshold;
   return { name: budget.name, passed, value, threshold: budget.threshold, penalty: passed ? 0 : 10 };
 }
 

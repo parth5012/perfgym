@@ -12,12 +12,16 @@ describe("otel collector", () => {
 });
 
 describe("otlp export", () => {
-  it("builds a histogram payload", () => {
-    const payload: any = buildOtlpPayload([1, 2, 3], "ms");
-    const dp = payload.resourceMetrics[0].scopeMetrics[0].metrics[0].histogram.dataPoints[0];
+  it("builds a delta histogram payload with required timestamps", () => {
+    const payload: any = buildOtlpPayload([1, 2, 3], "ms", 123n);
+    const histogram = payload.resourceMetrics[0].scopeMetrics[0].metrics[0].histogram;
+    expect(histogram.aggregationTemporality).toBe(1);
+    const dp = histogram.dataPoints[0];
     expect(dp.count).toBe(3);
     expect(dp.sum).toBe(6);
     expect(dp.max).toBe(3);
+    expect(dp.timeUnixNano).toBe("123");
+    expect(dp.startTimeUnixNano).toBe("123");
   });
 
   it("skips export without an endpoint", async () => {
@@ -36,6 +40,11 @@ describe("otlp export", () => {
     });
     expect(exported).toBe(true);
     expect(url).toBe("http://localhost:4318/v1/metrics");
+  });
+
+  it("reports an unsuccessful HTTP status as a failed export", async () => {
+    const fetchImpl = (async () => new Response("", { status: 503 })) as typeof fetch;
+    expect(await maybeExportOtlp([1], "ms", { env: { OTEL_EXPORTER_OTLP_ENDPOINT: "http://x" }, fetch: fetchImpl })).toBe(false);
   });
 
   it("swallows exporter failures", async () => {

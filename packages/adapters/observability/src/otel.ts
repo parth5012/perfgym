@@ -6,9 +6,18 @@ export type SpanDurationProvider = () => number[] | Promise<number[]>;
 /**
  * Minimal OTLP/JSON histogram payload for a batch of span durations.
  * Exported for tests; no exporter dependency is required.
+ *
+ * Each payload is an independent batch, so the point uses DELTA aggregation
+ * temporality (1) rather than CUMULATIVE (2) and carries the aggregation
+ * timestamps the OTLP metrics contract requires.
  */
-export function buildOtlpPayload(durations: number[], unit: string): Record<string, unknown> {
+export function buildOtlpPayload(
+  durations: number[],
+  unit: string,
+  nowUnixNano: bigint = BigInt(Date.now()) * 1_000_000n,
+): Record<string, unknown> {
   const sum = durations.reduce((a, b) => a + b, 0);
+  const timestamp = nowUnixNano.toString();
   return {
     resourceMetrics: [
       {
@@ -23,9 +32,12 @@ export function buildOtlpPayload(durations: number[], unit: string): Record<stri
                 name: "span.duration",
                 unit,
                 histogram: {
-                  aggregationTemporality: 2,
+                  // 1 = DELTA: this batch only, not since process start.
+                  aggregationTemporality: 1,
                   dataPoints: [
                     {
+                      startTimeUnixNano: timestamp,
+                      timeUnixNano: timestamp,
                       count: durations.length,
                       sum,
                       min: durations.length ? Math.min(...durations) : 0,
@@ -59,12 +71,12 @@ export async function maybeExportOtlp(
   if (!endpoint) return false;
   const doFetch = deps.fetch ?? fetch;
   try {
-    await doFetch(`${endpoint.replace(/\/$/, "")}/v1/metrics`, {
+    const response = await doFetch(`${endpoint.replace(/\/$/, "")}/v1/metrics`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(buildOtlpPayload(durations, unit)),
     });
-    return true;
+    return response.ok;
   } catch {
     return false;
   }

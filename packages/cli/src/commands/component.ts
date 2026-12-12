@@ -25,6 +25,12 @@ interface RawComponentMetric {
   phase_count?: number;
 }
 
+function measurement(value: unknown): number {
+  if (value === null || value === undefined) return Number.NaN;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
 function readMetrics(path: string): ComponentMetric[] {
   let raw: unknown;
   try {
@@ -41,10 +47,12 @@ function readMetrics(path: string): ComponentMetric[] {
     const phaseCount = m.phaseCount ?? m.phase_count;
     return {
       name: String(m.name),
-      renderDurationMs: Number(m.renderDurationMs ?? m.render_duration_ms ?? 0),
+      // Absent/null/invalid stays NaN (and fails the budget) instead of
+      // becoming a passing zero; an explicit numeric 0 is preserved.
+      renderDurationMs: measurement(m.renderDurationMs ?? m.render_duration_ms),
       phase: m.phase === "mount" ? "mount" : "update",
-      wastedRenders: Number(m.wastedRenders ?? m.wasted_renders ?? 0),
-      ...(phaseCount !== undefined ? { phaseCount: Number(phaseCount) } : {}),
+      wastedRenders: measurement(m.wastedRenders ?? m.wasted_renders),
+      ...(phaseCount !== undefined ? { phaseCount: measurement(phaseCount) } : {}),
     };
   });
 }
@@ -54,7 +62,10 @@ export function runComponentCommand(options: ComponentCommandOptions = {}): Comp
   try {
     config = loadConfig();
   } catch (err) {
-    return { markdown: `Component monitoring unavailable: ${(err as Error).message}`, passed: true, penalty: 0 };
+    // An explicit evaluation request must not report success just because
+    // there is no .perfgym.yaml to evaluate against.
+    const failed = Boolean(options.metricsPath);
+    return { markdown: `Component monitoring unavailable: ${(err as Error).message}`, passed: !failed, penalty: 0 };
   }
   const components: ComponentBudget[] = config?.components ?? [];
   if (!components.length) {
