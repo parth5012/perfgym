@@ -35,7 +35,9 @@ export function evaluateComponentBudget(
         : budget.metric === "phase_count"
           ? (metric.phaseCount ?? Number.NaN)
           : metric.renderDurationMs;
-  const passed = Number.isFinite(value) && value <= budget.threshold;
+  // A duration/count cannot be negative: reject impossible measurements
+  // instead of letting -999 pass a `<= threshold` budget.
+  const passed = Number.isFinite(value) && value >= 0 && value <= budget.threshold;
   return { name: budget.name, passed, value, threshold: budget.threshold, penalty: passed ? 0 : 10 };
 }
 
@@ -63,7 +65,10 @@ export function evaluateComponentBudgets(
     return evaluations.reduce((worst, e) => {
       if (!e.passed && worst.passed) return e;
       if (e.passed && !worst.passed) return worst;
-      return e.value > worst.value ? e : worst;
+      // Both pass or both fail: show the larger finite value, never a NaN
+      // over a real over-budget measurement.
+      const rank = (n: number) => (Number.isFinite(n) ? n : Number.NEGATIVE_INFINITY);
+      return rank(e.value) > rank(worst.value) ? e : worst;
     });
   });
 }

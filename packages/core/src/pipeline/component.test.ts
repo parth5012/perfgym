@@ -55,6 +55,14 @@ describe("component budgets", () => {
     expect(evaluation.value).toBe(50);
   });
 
+  it("rejects an impossible negative measurement", () => {
+    const [evaluation] = evaluateComponentBudgets(
+      [{ name: "Chart", renderDurationMs: -999, phase: "update", wastedRenders: -5 }],
+      [{ name: "Chart", selector: "#c", metric: "render_duration_ms", threshold: 0 }],
+    );
+    expect(evaluation.passed).toBe(false);
+  });
+
   it("honours the selector when both sides carry one", () => {
     const [evaluation] = evaluateComponentBudgets(
       [{ name: "Chart", selector: "#other", renderDurationMs: 2, phase: "update", wastedRenders: 0 }],

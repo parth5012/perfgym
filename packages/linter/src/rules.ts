@@ -107,7 +107,7 @@ const FALLBACK_DEFAULT_RULES: AstRule[] = [
     penalty: 50,
     action: "penalize",
     pattern: "fetch($$$ARGS)",
-    inside: ["for_in_statement", "for_statement"],
+    inside: ["for_in_statement", "for_statement", "while_statement", "do_statement"],
   },
   {
     id: "no-unindexed-filter",
