@@ -175,6 +175,7 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
   // reassign or delete them (without mutating EventEmitter.prototype globally).
   var origOn = process.on;
   var origListeners = process.listeners;
+  var origEventNames = process.eventNames;
   var origRemoveAllListeners = process.removeAllListeners;
   var origRemoveListener = process.removeListener;
   var origOff = process.off;
@@ -196,6 +197,15 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
     origOn.call(process, "exit", stampOnExit);
   };
 
+  var clearOtherExitListeners = function () {
+    var exitListeners = origListeners.call(process, "exit");
+    for (var i = 0; i < exitListeners.length; i++) {
+      if (exitListeners[i] !== stampOnExit) {
+        origRemoveListener.call(process, "exit", exitListeners[i]);
+      }
+    }
+  };
+
   var makeRemoveListenerWrapper = function (origFn) {
     return function (eventName, listener) {
       if (this === process && eventName === "exit" && listener === stampOnExit) {
@@ -210,11 +220,28 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
 
     if (typeof origRemoveAllListeners === "function") {
       protectMethod("removeAllListeners", function (type) {
-        var result = origRemoveAllListeners.apply(this, arguments);
-        if (this === process && (arguments.length === 0 || type === undefined || type === "exit")) {
-          ensureExitStamp();
+        if (this !== process) {
+          return origRemoveAllListeners.apply(this, arguments);
         }
-        return result;
+        var clearAll = arguments.length === 0 || type === undefined;
+        if (clearAll || type === "exit") {
+          if (typeof origRemoveListener === "function" && (!clearAll || typeof origEventNames === "function")) {
+            if (clearAll) {
+              var events = origEventNames.call(process);
+              for (var i = 0; i < events.length; i++) {
+                if (events[i] !== "exit") {
+                  origRemoveAllListeners.call(process, events[i]);
+                }
+              }
+            }
+            clearOtherExitListeners();
+            return process;
+          }
+          var fallbackResult = origRemoveAllListeners.apply(this, arguments);
+          ensureExitStamp();
+          return fallbackResult;
+        }
+        return origRemoveAllListeners.apply(this, arguments);
       });
     }
 
