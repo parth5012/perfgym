@@ -73,6 +73,11 @@ export interface BenchmarkDistribution {
    */
   readonly checksumVerified?: boolean;
   /**
+   * Tickets #86, #102: every accepted sample carried a valid bootstrap timer
+   * stamp on stderr (`__perfgym_stamp__`). Only set when true.
+   */
+  readonly timerStampsVerified?: boolean;
+  /**
    * Ticket #54 (FLAW-10): no checksum was published, so the metric may be
    * DCE-susceptible (V8 can eliminate an unconsumed computation). Only set
    * when true.

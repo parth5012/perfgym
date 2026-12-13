@@ -575,6 +575,18 @@ export interface BenchmarkRunOptions {
    * DCE-susceptible metric.
    */
   readonly requireChecksum?: boolean;
+  /**
+   * Timer-stamp enforcement policy (tickets #86, #102):
+   * - `true`: required — every measured sample must emit a valid
+   *   `__perfgym_stamp__` on stderr; missing stamps are rejected and
+   *   re-collected within the sample budget.
+   * - `false`: disabled — missing stamps are allowed (present stamps are still
+   *   unconditionally validated and rejected if tampered, zero-elapsed, or
+   *   non-monotonic).
+   * - `undefined` (default `"auto"`): missing stamps are allowed until any
+   *   warm-up or measured spawn emits a stamp, after which every subsequent
+   *   measured sample must carry a valid stamp.
+   */
   readonly requireTimerStamp?: boolean;
   /**
    * Provide to enforce frozen-harness tamper protection (existence, non-empty,
@@ -801,8 +813,9 @@ export const runBenchmark = (
     //    environment, outputs thrown away entirely — never stored, never
     //    parsed, never counted in the distribution — so cold-start
     //    pollution (spawn cost, page cache, first-JIT) lands here instead of
-    //    in the samples. Their stamps are ignored too: only measured samples
-    //    are tripwire-checked.
+    //    in the samples. Their stamps are not tripwire-checked, though seeing
+    //    any stamp during warm-up arms `"auto"` mode (`sawStamp`).
+    let sawStamp = false;
     for (let i = 0; i < warmupCount; i++) {
       const warmupResult = yield* execute;
       if (warmupResult.blocked) {
@@ -819,20 +832,26 @@ export const runBenchmark = (
           )
         );
       }
+      if (parseTimerStamps(warmupResult.stderr).length > 0) {
+        sawStamp = true;
+      }
     }
 
     // 3. N sequential measured samples, recorded in capture order. A sample
-    //    with a tampered / zero-elapsed / non-monotonic bootstrap stamp — or
-    //    with a failing checksum (FLAW-10 / ticket #54) — is rejected and
-    //    re-collected; the re-collection budget is the sample budget itself
-    //    (at most `sampleCount` rejections per run), so a persistently
-    //    cheating command fails loudly instead of looping.
+    //    with a tampered / zero-elapsed / non-monotonic bootstrap stamp, a
+    //    missing required stamp (tickets #86, #102), or a failing checksum
+    //    (FLAW-10 / ticket #54) is rejected and re-collected; the
+    //    re-collection budget is the sample budget itself (at most
+    //    `sampleCount` rejections per run), so a persistently cheating command
+    //    fails loudly instead of looping.
     const collected: number[] = [];
     let rejectedSamples = 0;
     let stampRejections = 0;
+    let missingStampRejections = 0;
     let checksumRejections = 0;
     let blockedRejections = 0;
     let verifiedChecksumSamples = 0;
+    let verifiedStampSamples = 0;
     while (collected.length < sampleCount) {
       const captured = yield* execute;
 
@@ -857,10 +876,18 @@ export const runBenchmark = (
         continue;
       }
 
-      // Tripwire first: a tampered clock invalidates whatever stdout says.
+      // Tripwire first: a tampered clock invalidates whatever stdout says, and
+      // a missing required stamp is never exempted by a valid checksum later.
       const parsedStamps = parseTimerStamps(captured.stderr);
-      const missingRequiredStamp = options.requireTimerStamp === true && parsedStamps.length === 0;
-      if (!areTimerStampsValid(captured.stderr) || missingRequiredStamp) {
+      if (parsedStamps.length > 0) {
+        sawStamp = true;
+      }
+      const stampRequired =
+        options.requireTimerStamp === true ||
+        (options.requireTimerStamp !== false && sawStamp);
+      const missingRequiredStamp = stampRequired && parsedStamps.length === 0;
+
+      if (!areTimerStampsValid(captured.stderr)) {
         rejectedSamples += 1;
         stampRejections += 1;
         if (rejectedSamples > sampleCount) {
@@ -868,19 +895,34 @@ export const runBenchmark = (
             benchmarkFailure(
               options.command,
               "invalid timer stamp",
-              (missingRequiredStamp
-                ? `Benchmark command "${options.command}" produced ${stampRejections} sample(s) with ` +
-                  "no required timer stamp — out of " +
-                  `${rejectedSamples} total rejection(s) (${checksumRejections} failed checksum ` +
-                  "verification) — require_timer_stamp is set but no __perfgym_stamp__ was published, " +
-                  `and the re-collection budget (${sampleCount} within the sample budget) is exhausted.`
-                : `Benchmark command "${options.command}" produced ${stampRejections} sample(s) with ` +
-                  "tampered, zero-elapsed, or non-monotonic timer stamps — out of " +
-                  `${rejectedSamples} total rejection(s) (${checksumRejections} failed checksum ` +
-                  "verification) — the immutable timer bootstrap rejected them and the " +
-                  `re-collection budget (${sampleCount} within the sample budget) is exhausted. ` +
-                  "Stop replacing Date/performance/hrtime in the benchmark; read time through " +
-                  "globalThis.__perfgymOriginalTimers instead."),
+              `Benchmark command "${options.command}" produced ${stampRejections} sample(s) with ` +
+                "tampered, zero-elapsed, or non-monotonic timer stamps — out of " +
+                `${rejectedSamples} total rejection(s) (${missingStampRejections} missing required timer stamp(s), ` +
+                `${checksumRejections} failed checksum verification) — the immutable timer bootstrap rejected them and the ` +
+                `re-collection budget (${sampleCount} within the sample budget) is exhausted. ` +
+                "Stop replacing Date/performance/hrtime in the benchmark; read time through " +
+                "globalThis.__perfgymOriginalTimers instead.",
+              captured.stderr.trim()
+            )
+          );
+        }
+        continue; // rejected as invalid — never counted toward the distribution
+      }
+
+      if (missingRequiredStamp) {
+        rejectedSamples += 1;
+        missingStampRejections += 1;
+        if (rejectedSamples > sampleCount) {
+          return yield* Effect.fail(
+            benchmarkFailure(
+              options.command,
+              "missing required timer stamp",
+              `Benchmark command "${options.command}" produced ${missingStampRejections} sample(s) with ` +
+                "missing required timer stamp(s) — out of " +
+                `${rejectedSamples} total rejection(s) (${stampRejections} tampered timer stamp(s), ` +
+                `${checksumRejections} failed checksum verification) — a timer stamp is required ` +
+                "but no __perfgym_stamp__ was published, and the " +
+                `re-collection budget (${sampleCount} within the sample budget) is exhausted.`,
               captured.stderr.trim()
             )
           );
@@ -921,7 +963,7 @@ export const runBenchmark = (
               "checksum verification failed",
               `Benchmark command "${options.command}" produced ${checksumRejections} sample(s) that ` +
                 `failed checksum verification — out of ${rejectedSamples} total rejection(s) ` +
-                `(${stampRejections} tampered timer stamp(s)) — the re-collection budget ` +
+                `(${stampRejections} tampered timer stamp(s), ${missingStampRejections} missing required timer stamp(s)) — the re-collection budget ` +
                 `(${sampleCount} within the sample budget) is exhausted. ` +
                 // Key the hint on the verdict that actually failed: under
                 // require_checksum a MISMATCH consumes the budget too, and
@@ -942,6 +984,9 @@ export const runBenchmark = (
       if (checksumVerdict === "verified") {
         verifiedChecksumSamples += 1;
       }
+      if (parsedStamps.length > 0) {
+        verifiedStampSamples += 1;
+      }
       collected.push(parsed.value);
     }
 
@@ -954,6 +999,7 @@ export const runBenchmark = (
       ...(verifiedChecksumSamples === collected.length
         ? { checksumVerified: true }
         : { dceSusceptible: true }),
+      ...(verifiedStampSamples === collected.length ? { timerStampsVerified: true } : {}),
     };
   });
 };
