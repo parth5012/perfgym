@@ -23,15 +23,23 @@
  *    with no evidence left behind).
  * 3. Records a monotonic before/after stamp (via the frozen
  *    `process.hrtime.bigint` original) and flushes it synchronously to fd 2 as
- *    a `__perfgym_stamp__{...}` line on process exit. The runner rejects a
- *    sample whose stamp is tampered, zero-elapsed, or non-monotonic and
- *    re-collects it within the sample budget (`pipeline/benchmark.ts`).
+ *    a `__perfgym_stamp__{...}` line on process exit. `process.removeAllListeners`,
+ *    `process.removeListener`, and `process.off` are wrapped and locked on
+ *    `process` (`writable: false`, `configurable: false`) so the stamp handler
+ *    survives listener clearing/removal. The runner rejects a sample whose
+ *    stamp is tampered, zero-elapsed, or non-monotonic and re-collects it
+ *    within the sample budget (`pipeline/benchmark.ts`).
  *
  * Documented limitations:
  * - The bootstrap only reaches Node.js processes: `NODE_OPTIONS` is ignored by
  *   Python/Rust/Go/Kotlin commands, so non-Node benchmarks are unaffected.
- * - Removing the bootstrap's `exit` listener can suppress the STAMP, but the
- *   frozen surfaces cannot be un-frozen — a zeroed clock stays impossible.
+ * - Exit-listener protection guards `process.removeAllListeners`,
+ *   `process.removeListener`, and `process.off` without mutating
+ *   `EventEmitter.prototype` globally. Residual ways a child can still
+ *   suppress the stamp (while frozen timer surfaces remain un-modifiable):
+ *   `SIGKILL`, `process._exit()`, closed fd 2, or invoking
+ *   `EventEmitter.prototype.removeAllListeners.call(process, ...)` /
+ *   `EventEmitter.prototype.removeListener.call(process, ...)` directly.
  * - Every measured sample is a separate process spawn, so an in-process V8
  *   warm-up cannot be imposed on an arbitrary user command; JIT warm-up
  *   inside one process remains the responsibility of the user's harness.
@@ -147,7 +155,7 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
   // runtimes the guard degrades to no stamp instead of crashing every
   // benchmark child before user code loads.
   var fs = typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-  process.on("exit", function () {
+  var stampOnExit = function () {
     if (fs === null) return;
     try {
       var after = readNs();
@@ -160,7 +168,69 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
     } catch (e) {
       // stderr unavailable (closed or mid-kill) — the stamp is best-effort.
     }
-  });
+  };
+
+  // Protect the exit stamp listener against removal via process EventEmitter
+  // methods, and lock those wrapped methods on process so user code cannot
+  // reassign or delete them (without mutating EventEmitter.prototype globally).
+  var origOn = process.on;
+  var origListeners = process.listeners;
+  var origRemoveAllListeners = process.removeAllListeners;
+  var origRemoveListener = process.removeListener;
+  var origOff = process.off;
+
+  var protectMethod = function (key, fn) {
+    Object.defineProperty(process, key, {
+      value: fn,
+      writable: false,
+      enumerable: false,
+      configurable: false,
+    });
+  };
+
+  var ensureExitStamp = function () {
+    var current = origListeners.call(process, "exit");
+    for (var i = 0; i < current.length; i++) {
+      if (current[i] === stampOnExit) return;
+    }
+    origOn.call(process, "exit", stampOnExit);
+  };
+
+  var makeRemoveListenerWrapper = function (origFn) {
+    return function (eventName, listener) {
+      if (this === process && eventName === "exit" && listener === stampOnExit) {
+        return this;
+      }
+      return origFn.apply(this, arguments);
+    };
+  };
+
+  if (typeof origOn === "function" && typeof origListeners === "function") {
+    origOn.call(process, "exit", stampOnExit);
+
+    if (typeof origRemoveAllListeners === "function") {
+      protectMethod("removeAllListeners", function (type) {
+        var result = origRemoveAllListeners.apply(this, arguments);
+        if (this === process && (arguments.length === 0 || type === undefined || type === "exit")) {
+          ensureExitStamp();
+        }
+        return result;
+      });
+    }
+
+    if (typeof origRemoveListener === "function") {
+      var wrappedRemoveListener = makeRemoveListenerWrapper(origRemoveListener);
+      protectMethod("removeListener", wrappedRemoveListener);
+      if (typeof origOff === "function") {
+        protectMethod(
+          "off",
+          origOff === origRemoveListener ? wrappedRemoveListener : makeRemoveListenerWrapper(origOff)
+        );
+      }
+    } else if (typeof origOff === "function") {
+      protectMethod("off", makeRemoveListenerWrapper(origOff));
+    }
+  }
 })();
 `;
 
