@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
+import * as core from "../../core/src/index.js";
 import {
   STATE_PATH,
   loadConfig,
@@ -410,5 +411,147 @@ ${certification}`;
       "utf8"
     );
     expect(() => loadConfig(scalarBlock)).toThrow(/'certification' must be a mapping/);
+  });
+});
+
+describe("loadConfig — timer-stamp requirement normalisation (ticket #86 / #100)", () => {
+  const writeConfig = (body: string): string => {
+    const dir = makeDir();
+    fs.writeFileSync(path.join(dir, ".perfgym.yaml"), body, "utf8");
+    return dir;
+  };
+
+  it("normalises benchmark.timer_stamps and benchmark.timerStamps onto config.benchmark.timerStamps and drops invalid values", () => {
+    const baseHeader = `
+version: "1.0"
+target:
+  name: "timer-policy"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`;
+
+    for (const [yamlBlock, expected] of [
+      ["benchmark:\n  timer_stamps: \"auto\"\n", "auto"],
+      ["benchmark:\n  timer_stamps: \"required\"\n", "required"],
+      ["benchmark:\n  timer_stamps: \"disabled\"\n", "disabled"],
+      ["benchmark:\n  timerStamps: \"required\"\n", "required"],
+      ["benchmark:\n  timerStamps: \"disabled\"\n", "disabled"],
+      ["benchmark:\n  timer_stamps: \"always\"\n", undefined],
+      ["benchmark:\n  timerStamps: \"always\"\n", undefined],
+      ["benchmark:\n  timer_stamps: true\n", undefined],
+      ["benchmark:\n  timerStamps: 123\n", undefined],
+      ["benchmark:\n  warmup_iterations: 2\n", undefined],
+    ] as const) {
+      const dir = writeConfig(`${baseHeader}${yamlBlock}`);
+      try {
+        const config = loadConfig(dir);
+        expect((config.benchmark as Record<string, unknown> | undefined)?.timerStamps).toBe(expected);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    const absentDir = writeConfig(baseHeader);
+    try {
+      expect(loadConfig(absentDir).benchmark).toBeUndefined();
+    } finally {
+      fs.rmSync(absentDir, { recursive: true, force: true });
+    }
+  });
+
+  it("normalises metrics[].require_timer_stamp and metrics[].requireTimerStamp onto boolean and drops invalid values", () => {
+    const dir = writeConfig(`
+version: "1.0"
+target:
+  name: "metric-timer-flags"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "snake-true"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    require_timer_stamp: true
+  - name: "snake-false"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    require_timer_stamp: false
+  - name: "camel-true"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    requireTimerStamp: true
+  - name: "camel-false"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    requireTimerStamp: false
+  - name: "absent"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+  - name: "snake-invalid"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    require_timer_stamp: "yes"
+  - name: "camel-invalid"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+    requireTimerStamp: "yes"
+`);
+    try {
+      const config = loadConfig(dir);
+      expect(config.metrics[0]?.requireTimerStamp).toBe(true);
+      expect(config.metrics[1]?.requireTimerStamp).toBe(false);
+      expect(config.metrics[2]?.requireTimerStamp).toBe(true);
+      expect(config.metrics[3]?.requireTimerStamp).toBe(false);
+      expect(config.metrics[4]?.requireTimerStamp).toBeUndefined();
+      expect(config.metrics[5]?.requireTimerStamp).toBeUndefined();
+      expect(config.metrics[6]?.requireTimerStamp).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resolveTimerStampRequirement (ticket #86 / #100)", () => {
+  type TimerStampPolicy = "auto" | "required" | "disabled";
+  type ResolveFn = (
+    globalPolicy: TimerStampPolicy | undefined,
+    metricFlag: boolean | undefined,
+  ) => boolean | undefined;
+
+  const getResolver = (): ResolveFn => {
+    const fn = (core as Record<string, unknown>).resolveTimerStampRequirement;
+    expect(typeof fn).toBe("function");
+    return fn as ResolveFn;
+  };
+
+  it("maps global policy when metricFlag is undefined", () => {
+    const resolveTimerStampRequirement = getResolver();
+    expect(resolveTimerStampRequirement(undefined, undefined)).toBeUndefined();
+    expect(resolveTimerStampRequirement("auto", undefined)).toBeUndefined();
+    expect(resolveTimerStampRequirement("required", undefined)).toBe(true);
+    expect(resolveTimerStampRequirement("disabled", undefined)).toBe(false);
+  });
+
+  it("gives per-metric boolean flags precedence over every global policy", () => {
+    const resolveTimerStampRequirement = getResolver();
+    for (const globalPolicy of [undefined, "auto", "required", "disabled"] as const) {
+      expect(resolveTimerStampRequirement(globalPolicy, true)).toBe(true);
+      expect(resolveTimerStampRequirement(globalPolicy, false)).toBe(false);
+    }
   });
 });

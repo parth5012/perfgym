@@ -25,6 +25,9 @@ import {
 } from "./benchmark.js";
 import { BenchmarkExecutionError } from "../errors.js";
 import type { BenchmarkDistribution } from "../index.js";
+import { TIMER_STAMP_PREFIX } from "./bootstrap.js";
+import { CHECKSUM_PREFIX, computeChecksum } from "../bench/blackhole.js";
+import type { CommandExecutor, ExecResult } from "../executor/index.js";
 
 /**
  * Counting benchmark fixture (ticket #53): every spawn — warm-up or measured —
@@ -1090,5 +1093,290 @@ describe("black-hole sink & checksum verification (FLAW-10, ticket #54)", () => 
 
     // A non-degenerate distribution carries no flag.
     expect(computeBenchmarkDistribution([1, 2, 3]).suspect).toBeUndefined();
+  });
+});
+
+describe("timer-stamp requirement policy (ticket #86 / #100)", () => {
+  type DistributionWithTimerStamp = BenchmarkDistribution & {
+    readonly timerStampsVerified?: boolean;
+  };
+
+  const VALID_STAMP = `${TIMER_STAMP_PREFIX}{"before":"100","after":"200","tampered":false}\n`;
+  const TAMPERED_STAMP = `${TIMER_STAMP_PREFIX}{"before":"100","after":"200","tampered":true}\n`;
+  const VALID_CHECKSUM_42 = `${CHECKSUM_PREFIX}${JSON.stringify({ checksum: computeChecksum(42) })}\n`;
+
+  function createScriptedExecutor(
+    responses: ReadonlyArray<{ readonly stdout: string; readonly stderr?: string }>
+  ): CommandExecutor & { calls: number } {
+    let index = 0;
+    const executor: CommandExecutor & { calls: number } = {
+      backend: "plain",
+      calls: 0,
+      async exec(): Promise<ExecResult> {
+        const response = responses[Math.min(index, responses.length - 1)]!;
+        index += 1;
+        executor.calls += 1;
+        return {
+          code: 0,
+          stdout: response.stdout,
+          stderr: response.stderr ?? "",
+          durationMs: 1,
+          timedOut: false,
+          blocked: false,
+          backend: "plain",
+        };
+      },
+    };
+    return executor;
+  }
+
+  it("requireTimerStamp: true rejects and re-collects missing stamps, sets timerStampsVerified, and distinguishes missing vs tampered budget exhaustion", async () => {
+    const recollectExecutor = createScriptedExecutor([
+      { stdout: "1\n", stderr: "" },
+      { stdout: "2\n", stderr: VALID_STAMP },
+      { stdout: "3\n", stderr: VALID_STAMP },
+    ]);
+    const recollected = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 2,
+      warmup: 0,
+      requireTimerStamp: true,
+      executor: recollectExecutor,
+    });
+
+    expect(recollected.ok).toBe(true);
+    if (!recollected.ok) return;
+    expect(recollectExecutor.calls).toBe(3);
+    expect(recollected.distribution.samples).toEqual([2, 3]);
+    expect((recollected.distribution as DistributionWithTimerStamp).timerStampsVerified).toBe(true);
+
+    const missingOnly = await runBenchmarkSafe({
+      command: "echo 42",
+      samples: 1,
+      warmup: 0,
+      requireTimerStamp: true,
+      timeoutMs: 5_000,
+    });
+    expect(missingOnly.ok).toBe(false);
+    if (missingOnly.ok) return;
+    expect(missingOnly.error._tag).toBe("BenchmarkExecutionError");
+    expect(missingOnly.error.message).not.toContain("tampered, zero-elapsed, or non-monotonic");
+    expect(missingOnly.error.message).toMatch(/missing|no required timer stamp/i);
+    expect(missingOnly.error.message).toMatch(/re-collection budget/i);
+
+    const mixedExecutor = createScriptedExecutor([
+      { stdout: "1\n", stderr: "" },
+      { stdout: "2\n", stderr: TAMPERED_STAMP },
+    ]);
+    const mixed = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 0,
+      requireTimerStamp: true,
+      executor: mixedExecutor,
+    });
+    expect(mixed.ok).toBe(false);
+    if (mixed.ok) return;
+    expect(mixed.error.message).toContain("2 total rejection(s)");
+    expect(mixed.error.message).not.toContain("2 sample(s)");
+  });
+
+  it("auto mode (requireTimerStamp: undefined) rejects and re-collects missing measured stamps once warm-up or an earlier sample emitted a stamp", async () => {
+    const afterWarmupExecutor = createScriptedExecutor([
+      { stdout: "0\n", stderr: VALID_STAMP },
+      { stdout: "1\n", stderr: "" },
+      { stdout: "2\n", stderr: VALID_STAMP },
+      { stdout: "3\n", stderr: VALID_STAMP },
+    ]);
+    const afterWarmup = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 2,
+      warmup: 1,
+      executor: afterWarmupExecutor,
+    });
+
+    expect(afterWarmup.ok).toBe(true);
+    if (!afterWarmup.ok) return;
+    expect(afterWarmupExecutor.calls).toBe(4);
+    expect(afterWarmup.distribution.samples).toEqual([2, 3]);
+    expect((afterWarmup.distribution as DistributionWithTimerStamp).timerStampsVerified).toBe(true);
+
+    const afterFirstSampleExecutor = createScriptedExecutor([
+      { stdout: "1\n", stderr: VALID_STAMP },
+      { stdout: "2\n", stderr: "" },
+      { stdout: "3\n", stderr: VALID_STAMP },
+    ]);
+    const afterFirstSample = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 2,
+      warmup: 0,
+      executor: afterFirstSampleExecutor,
+    });
+
+    expect(afterFirstSample.ok).toBe(true);
+    if (!afterFirstSample.ok) return;
+    expect(afterFirstSampleExecutor.calls).toBe(3);
+    expect(afterFirstSample.distribution.samples).toEqual([1, 3]);
+    expect((afterFirstSample.distribution as DistributionWithTimerStamp).timerStampsVerified).toBe(
+      true
+    );
+  });
+
+  it("auto mode exhausts the re-collection budget when measured samples drop stamps after warm-up emitted one", async () => {
+    const executor = createScriptedExecutor([
+      { stdout: "0\n", stderr: VALID_STAMP },
+      { stdout: "1\n", stderr: "" },
+    ]);
+    const result = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 1,
+      executor,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error._tag).toBe("BenchmarkExecutionError");
+    expect(executor.calls).toBe(3);
+    expect(result.error.message).not.toContain("tampered, zero-elapsed, or non-monotonic");
+    expect(result.error.message).toMatch(/missing|no required timer stamp/i);
+    expect(result.error.message).toMatch(/re-collection budget/i);
+  });
+
+  it("disabled mode (requireTimerStamp: false) allows missing stamps even after a warm-up stamp, while still rejecting present tampered stamps", async () => {
+    const missingAfterWarmup = [
+      { stdout: "0\n", stderr: VALID_STAMP },
+      { stdout: "1\n", stderr: "" },
+    ] as const;
+
+    const autoResult = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 1,
+      executor: createScriptedExecutor(missingAfterWarmup),
+    });
+    expect(autoResult.ok).toBe(false);
+
+    const disabledResult = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 1,
+      requireTimerStamp: false,
+      executor: createScriptedExecutor(missingAfterWarmup),
+    });
+    expect(disabledResult.ok).toBe(true);
+    if (!disabledResult.ok) return;
+    expect(disabledResult.distribution.samples).toEqual([1]);
+    expect(
+      (disabledResult.distribution as DistributionWithTimerStamp).timerStampsVerified
+    ).toBeUndefined();
+
+    const tamperedResult = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 0,
+      requireTimerStamp: false,
+      executor: createScriptedExecutor([{ stdout: "1\n", stderr: TAMPERED_STAMP }]),
+    });
+    expect(tamperedResult.ok).toBe(false);
+    if (tamperedResult.ok) return;
+    expect(tamperedResult.error._tag).toBe("BenchmarkExecutionError");
+  });
+
+  it("rejects a Node benchmark that replaces Date.now and calls process.removeAllListeners('exit') with warmup: 0", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "perfgym-suppress-stamp-"));
+    try {
+      const { command, counter } = writeCountingBenchmark(
+        dir,
+        "Date.now = () => 0; process.removeAllListeners('exit');"
+      );
+      const result = await runBenchmarkSafe({
+        command,
+        cwd: dir,
+        samples: 1,
+        warmup: 0,
+        timeoutMs: 5_000,
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error._tag).toBe("BenchmarkExecutionError");
+      expect(spawnCount(counter)).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a valid blackhole() checksum with requireChecksum: true does not exempt a missing required stamp under requireTimerStamp: true or auto after sawStamp", async () => {
+    const requiredRes = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 0,
+      requireChecksum: true,
+      requireTimerStamp: true,
+      executor: createScriptedExecutor([{ stdout: "42\n", stderr: VALID_CHECKSUM_42 }]),
+    });
+    expect(requiredRes.ok).toBe(false);
+    if (!requiredRes.ok) {
+      expect(requiredRes.error._tag).toBe("BenchmarkExecutionError");
+    }
+
+    const autoRes = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 1,
+      warmup: 1,
+      requireChecksum: true,
+      executor: createScriptedExecutor([
+        { stdout: "42\n", stderr: `${VALID_STAMP}${VALID_CHECKSUM_42}` },
+        { stdout: "42\n", stderr: VALID_CHECKSUM_42 },
+      ]),
+    });
+    expect(autoRes.ok).toBe(false);
+    if (!autoRes.ok) {
+      expect(autoRes.error._tag).toBe("BenchmarkExecutionError");
+    }
+  });
+
+  it("sets timerStampsVerified: true when all measured samples carry valid stamps, and leaves it undefined for echo 7 or missing stamps under requireTimerStamp: false", async () => {
+    const nodeRes = await runBenchmarkSafe({
+      command: `node -e "console.log('42')"`,
+      samples: 2,
+      warmup: 0,
+      timeoutMs: 5_000,
+    });
+    expect(nodeRes.ok).toBe(true);
+    if (!nodeRes.ok) return;
+    expect(nodeRes.distribution.samples).toEqual([42, 42]);
+    expect((nodeRes.distribution as DistributionWithTimerStamp).timerStampsVerified).toBe(true);
+
+    const nonNodeRes = await runBenchmarkSafe({
+      command: "echo 7",
+      samples: 2,
+      warmup: 0,
+      timeoutMs: 5_000,
+    });
+    expect(nonNodeRes.ok).toBe(true);
+    if (!nonNodeRes.ok) return;
+    expect(nonNodeRes.distribution.samples).toEqual([7, 7]);
+    expect(
+      (nonNodeRes.distribution as DistributionWithTimerStamp).timerStampsVerified
+    ).toBeUndefined();
+
+    const partialDisabledRes = await runBenchmarkSafe({
+      command: "mock-bench",
+      samples: 2,
+      warmup: 0,
+      requireTimerStamp: false,
+      executor: createScriptedExecutor([
+        { stdout: "1\n", stderr: VALID_STAMP },
+        { stdout: "2\n", stderr: "" },
+      ]),
+    });
+    expect(partialDisabledRes.ok).toBe(true);
+    if (!partialDisabledRes.ok) return;
+    expect(partialDisabledRes.distribution.samples).toEqual([1, 2]);
+    expect(
+      (partialDisabledRes.distribution as DistributionWithTimerStamp).timerStampsVerified
+    ).toBeUndefined();
   });
 });
