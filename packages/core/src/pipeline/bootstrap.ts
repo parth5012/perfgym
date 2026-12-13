@@ -34,12 +34,17 @@
  * - The bootstrap only reaches Node.js processes: `NODE_OPTIONS` is ignored by
  *   Python/Rust/Go/Kotlin commands, so non-Node benchmarks are unaffected.
  * - Exit-listener protection guards `process.removeAllListeners`,
- *   `process.removeListener`, and `process.off` without mutating
- *   `EventEmitter.prototype` globally. Residual ways a child can still
- *   suppress the stamp (while frozen timer surfaces remain un-modifiable):
- *   `SIGKILL`, `process._exit()`, closed fd 2, or invoking
- *   `EventEmitter.prototype.removeAllListeners.call(process, ...)` /
- *   `EventEmitter.prototype.removeListener.call(process, ...)` directly.
+ *   `process.removeListener`, and `process.off` (including prototype-child or
+ *   shared-`_events` receivers) without mutating `EventEmitter.prototype`
+ *   globally. Residual ways a child can still suppress the stamp (while frozen
+ *   timer surfaces remain un-modifiable): signal termination (`SIGKILL`,
+ *   `SIGTERM`, `SIGINT`, `process.abort()`), `process.reallyExit()` (or
+ *   `process._exit()` where available), closed fd 2, `process.emit` /
+ *   `delete process._events.exit` manipulation, `process.prependListener` /
+ *   `prependOnceListener` preemption, invoking
+ *   `EventEmitter.prototype.removeListener.call(process, ...)` /
+ *   `off.call(process, ...)` directly, or Node runtimes lacking
+ *   `process.getBuiltinModule` (< 20.16 / < 22.3).
  * - Every measured sample is a separate process spawn, so an in-process V8
  *   warm-up cannot be imposed on an arbitrary user command; JIT warm-up
  *   inside one process remains the responsibility of the user's harness.
@@ -179,6 +184,14 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
   var origRemoveAllListeners = process.removeAllListeners;
   var origRemoveListener = process.removeListener;
   var origOff = process.off;
+  var origIsPrototypeOf = Object.prototype.isPrototypeOf;
+  var processEvents = process._events;
+
+  var isProcessReceiver = function (self) {
+    if (self === process) return true;
+    if (self === null || self === undefined || typeof self !== "object") return false;
+    return origIsPrototypeOf.call(process, self) || (processEvents !== undefined && self._events === processEvents);
+  };
 
   var protectMethod = function (key, fn) {
     Object.defineProperty(process, key, {
@@ -208,7 +221,7 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
 
   var makeRemoveListenerWrapper = function (origFn) {
     return function (eventName, listener) {
-      if (this === process && eventName === "exit" && listener === stampOnExit) {
+      if (isProcessReceiver(this) && eventName === "exit" && listener === stampOnExit) {
         return this;
       }
       return origFn.apply(this, arguments);
@@ -220,10 +233,10 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
 
     if (typeof origRemoveAllListeners === "function") {
       protectMethod("removeAllListeners", function (type) {
-        if (this !== process) {
+        if (!isProcessReceiver(this)) {
           return origRemoveAllListeners.apply(this, arguments);
         }
-        var clearAll = arguments.length === 0 || type === undefined;
+        var clearAll = arguments.length === 0;
         if (clearAll || type === "exit") {
           if (typeof origRemoveListener === "function" && (!clearAll || typeof origEventNames === "function")) {
             if (clearAll) {
@@ -235,7 +248,7 @@ export const TIMER_BOOTSTRAP_SOURCE = `(function () {
               }
             }
             clearOtherExitListeners();
-            return process;
+            return this;
           }
           var fallbackResult = origRemoveAllListeners.apply(this, arguments);
           ensureExitStamp();

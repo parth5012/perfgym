@@ -215,8 +215,10 @@ const normaliseBenchmark = (config: Record<string, unknown>): PerfGymConfig["ben
   const block = asRecord(config.benchmark);
   if (block === null) return undefined;
   const { timerStamps: rawCamelTimerStamps, warmupIterations: rawCamelWarmup, ...rest } = block;
-  const rawWarmup = rawCamelWarmup ?? block.warmup_iterations;
-  const rawTimerStamps = rawCamelTimerStamps ?? block.timer_stamps;
+  const rawWarmup = typeof rawCamelWarmup === "number" ? rawCamelWarmup : block.warmup_iterations;
+  const rawTimerStamps = isTimerStampPolicy(rawCamelTimerStamps)
+    ? rawCamelTimerStamps
+    : block.timer_stamps;
   return {
     ...rest,
     ...(typeof rawWarmup === "number" ? { warmupIterations: rawWarmup } : {}),
@@ -243,9 +245,10 @@ const normaliseMetrics = (config: Record<string, unknown>): PerfGymConfig["metri
       timeoutMs: rawCamelTimeout,
       ...rest
     } = metric;
-    const flag = rawCamelChecksum ?? metric.require_checksum;
-    const timerFlag = rawCamelTimerFlag ?? metric.require_timer_stamp;
-    const timeout = rawCamelTimeout ?? metric.timeout_ms;
+    const flag = typeof rawCamelChecksum === "boolean" ? rawCamelChecksum : metric.require_checksum;
+    const timerFlag =
+      typeof rawCamelTimerFlag === "boolean" ? rawCamelTimerFlag : metric.require_timer_stamp;
+    const timeout = typeof rawCamelTimeout === "number" ? rawCamelTimeout : metric.timeout_ms;
     return {
       ...rest,
       ...(typeof flag === "boolean" ? { requireChecksum: flag } : {}),

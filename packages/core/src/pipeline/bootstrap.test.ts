@@ -321,4 +321,45 @@ describe("timer bootstrap — exit-listener hardening (ticket #86 / #100)", () =
     expect(stamps[0]?.tampered).toBe(false);
     expect(isValidTimerStamp(stamps[0]!)).toBe(true);
   });
+
+  it("blocks prototype-child receivers (Object.create(process)) from stripping exit listeners", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      const child = Object.create(process);
+      process.removeAllListeners.call(child, "exit");
+      for (const fn of process.listeners("exit")) {
+        process.removeListener.call(child, "exit", fn);
+        process.off.call(child, "exit", fn);
+      }
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
+
+  it("preserves non-exit listeners and exit stamp when removeAllListeners(undefined) is called explicitly", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      process.on("foo", () => {});
+      process.removeAllListeners(undefined);
+      console.log(JSON.stringify({
+        fooCount: process.listenerCount("foo"),
+        exitCount: process.listenerCount("exit"),
+      }));
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      fooCount: 1,
+      exitCount: 1,
+    });
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
 });

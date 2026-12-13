@@ -484,6 +484,27 @@ describe("EvaluationPipeline — stage 3 benchmark failures", () => {
     } finally {
       rmSync(overrideSandbox.sandboxDir, { recursive: true, force: true });
     }
+
+    const disabledSandbox = makeSandbox({ metricCommand: "echo 42" });
+    try {
+      const disabledConfig: PerfGymConfig = {
+        ...disabledSandbox.config,
+        benchmark: { warmupIterations: 0, timerStamps: "disabled" },
+      };
+      const disabledPipeline = new EvaluationPipeline(
+        disabledConfig,
+        new AstLinterEngine([], disabledSandbox.sandboxDir)
+      );
+      const disabledAccepted = await disabledPipeline.evaluateStep(
+        contextFor(disabledSandbox.sandboxDir),
+        ["src/hot.ts"],
+        { baselineMetrics: BASELINE, samples: SAMPLES }
+      );
+      expect(disabledAccepted.accepted).toBe(true);
+      expect(disabledAccepted.metrics[0]?.value).toBe(42);
+    } finally {
+      rmSync(disabledSandbox.sandboxDir, { recursive: true, force: true });
+    }
   });
 });
 
