@@ -33,6 +33,7 @@ export async function runCiCommand(): Promise<CiResult> {
     passed = false;
     lines.push("", "⚠️ No baseline found. Run `perfgym baseline` first; nothing was compared.");
   } else {
+    const metricErrors: string[] = [];
     lines.push("", "| Metric | Baseline | Current | Δ |", "|---|---:|---:|---:|");
     for (const metric of config.metrics) {
       const base = baseline[metric.name];
@@ -62,8 +63,13 @@ export async function runCiCommand(): Promise<CiResult> {
         }
       } catch (err: any) {
         passed = false;
+        const reason = String(err?.message ?? err ?? "unknown error").replace(/\s+/g, " ").trim();
         lines.push(`| ${metric.name} | ${base ?? "n/a"} | error | n/a |`);
+        metricErrors.push(`- ${metric.name}: ${reason}`);
       }
+    }
+    if (metricErrors.length > 0) {
+      lines.push("", ...metricErrors);
     }
   }
 

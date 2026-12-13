@@ -961,6 +961,7 @@ ${metricOverride ?? ""}`,
       const failed = await runCiCommand();
       expect(failed.passed).toBe(false);
       expect(failed.exitCode).toBe(1);
+      expect(failed.markdown).toMatch(/missing required timer stamp|re-collection budget/i);
     } finally {
       process.chdir(prevCwd);
     }
