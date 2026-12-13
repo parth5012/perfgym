@@ -1022,6 +1022,32 @@ describe("McpServerCoordinator round-3 fixes (R1–R8)", () => {
     expect(outcome.scanErrors![0]).toContain("broken-pattern");
   });
 
+  it("applies a rule's inside relation: fetch outside a loop is not flagged", async () => {
+    fs.mkdirSync(path.join(testDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(testDir, "src", "api.ts"),
+      "for (const url of urls) {\n  await fetch(url);\n}\nawait fetch(single);\n",
+      "utf8",
+    );
+
+    const outcome = await coordinator.handleLint({
+      files: ["src/api.ts"],
+      rules: [
+        {
+          id: "no-fetch-in-loop",
+          message: "network fetch inside a loop",
+          severity: "error",
+          penalty: 50,
+          pattern: "fetch($$$ARGS)",
+          inside: ["for_in_statement", "for_statement"],
+        },
+      ],
+    });
+
+    // Only the fetch inside the loop (1-based line 2), never the one after it.
+    expect(outcome.violations.map((v) => v.line)).toEqual([2]);
+  });
+
   // --- R7 -------------------------------------------------------------------
   it("R7: handleBenchmark throws when an unknown metric name is requested", async () => {
     await coordinator.handleBaseline({ samples: 2 });
