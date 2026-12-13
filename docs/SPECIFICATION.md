@@ -113,8 +113,8 @@ and `"auto"` / `undefined` to `undefined`:
   (or `process._exit()` where available), closing fd 2, `process.emit` or
   `delete process._events.exit` manipulation, `process.prependListener` /
   `prependOnceListener` preemption, calling
-  `EventEmitter.prototype.removeListener.call(process, ...)` /
-  `off.call(process, ...)` directly, and Node runtimes lacking
+  `EventEmitter.prototype.removeAllListeners.call(process, ...)` /
+  `removeListener.call(process, ...)` / `off.call(process, ...)` directly, and Node runtimes lacking
   `process.getBuiltinModule` (< 20.16 / < 22.3), where the guard degrades to
   emitting no stamp rather than crashing child processes. Note also that
   `__perfgym_stamp__` proves stamp presence and monotonicity rather than
