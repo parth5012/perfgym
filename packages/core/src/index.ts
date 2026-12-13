@@ -110,6 +110,12 @@ export interface StepEvaluation {
   readonly executionTimeMs: number;
 }
 
+/**
+ * Global timer-stamp enforcement policy for `benchmark.timer_stamps` /
+ * `benchmark.timerStamps` (tickets #86, #103).
+ */
+export type TimerStampPolicy = "auto" | "required" | "disabled";
+
 export interface PerfGymConfig {
   version: string;
   target: {
@@ -179,9 +185,10 @@ export interface PerfGymConfig {
     readonly negativeMemorySize?: number;
   };
   /**
-   * Benchmark-runner controls (ticket #53). The YAML spells them
-   * `benchmark.warmup_iterations` (snake_case, matching the `agent_budget`
-   * convention) and the CLI normalises them onto this camelCase shape.
+   * Benchmark-runner controls (tickets #53, #86, #103). The YAML spells them
+   * `benchmark.warmup_iterations` and `benchmark.timer_stamps` (snake_case,
+   * matching the `agent_budget` convention) and the CLI normalises them onto
+   * this camelCase shape (`warmupIterations`, `timerStamps`).
    */
   benchmark?: {
     /**
@@ -189,6 +196,12 @@ export interface PerfGymConfig {
      * (defaults to 5, clamped to 0..20 — warm-up isolation, FLAW-12).
      */
     warmupIterations?: number;
+    /**
+     * Global timer-stamp enforcement policy (defaults to `"auto"` when
+     * omitted): `"auto"` | `"required"` | `"disabled"`. Overridden per
+     * metric by `metrics[].requireTimerStamp` (`require_timer_stamp`).
+     */
+    timerStamps?: TimerStampPolicy;
   };
   llm?: {
     driver?: "api" | "cli" | string;

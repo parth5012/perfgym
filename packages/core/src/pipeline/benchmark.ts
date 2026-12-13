@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { Effect } from "effect";
 import { verifyChecksum } from "../bench/blackhole.js";
 import { BenchmarkExecutionError } from "../errors.js";
-import type { BenchmarkDistribution, MetricResult } from "../index.js";
+import type { BenchmarkDistribution, MetricResult, TimerStampPolicy } from "../index.js";
 import type { CommandCapabilities, CommandExecutor, ExecResult } from "../executor/index.js";
 import { resolveCommandExecutor } from "../executor/resolve.js";
 import {
@@ -148,6 +148,32 @@ export function resolveBenchmarkTimeoutMs(configured: number | undefined): numbe
     return MAX_BENCHMARK_TIMEOUT_MS;
   }
   return configured;
+}
+
+/**
+ * Resolve the effective timer-stamp requirement for a single metric run
+ * (tickets #86, #103).
+ *
+ * Precedence:
+ * 1. Explicit per-metric boolean (`metrics[].requireTimerStamp`) overrides any
+ *    global policy.
+ * 2. Otherwise map `globalPolicy` (`benchmark.timerStamps`):
+ *    `"required"` -> `true`, `"disabled"` -> `false`, `"auto"` / `undefined` -> `undefined`.
+ */
+export function resolveTimerStampRequirement(
+  globalPolicy: TimerStampPolicy | undefined,
+  metricFlag: boolean | undefined,
+): boolean | undefined {
+  if (typeof metricFlag === "boolean") {
+    return metricFlag;
+  }
+  if (globalPolicy === "required") {
+    return true;
+  }
+  if (globalPolicy === "disabled") {
+    return false;
+  }
+  return undefined;
 }
 
 // ============================================================================
