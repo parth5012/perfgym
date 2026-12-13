@@ -12,6 +12,7 @@ import {
   ConfigError,
   ERR_CONFIG,
   type PerfGymConfig,
+  type TimerStampPolicy,
   type StepEvaluation,
   type WorkspaceContext,
   type BenchmarkDistribution,
@@ -194,42 +195,58 @@ const normaliseAgentBudget = (config: Record<string, unknown>): PerfGymConfig["a
   } as PerfGymConfig["agentBudget"];
 };
 
+const isTimerStampPolicy = (value: unknown): value is TimerStampPolicy =>
+  value === "auto" || value === "required" || value === "disabled";
+
 /**
  * Normalise the documented `benchmark` block onto the camelCase
- * `PerfGymConfig["benchmark"]` shape (ticket #53). The YAML spells the
- * warm-up count `benchmark.warmup_iterations` (snake_case, matching the
- * `agent_budget` convention); both spellings are accepted. A non-numeric
- * value is dropped so the runner's `resolveWarmupCount` default of 5
- * applies; out-of-range numbers are clamped by that same resolver.
+ * `PerfGymConfig["benchmark"]` shape (tickets #53, #86, #103). The YAML
+ * spells the warm-up count `benchmark.warmup_iterations` and the timer-stamp
+ * policy `benchmark.timer_stamps` (snake_case, matching the `agent_budget`
+ * convention); both spellings are accepted. A non-numeric warm-up value is
+ * dropped so the runner's `resolveWarmupCount` default of 5 applies;
+ * out-of-range numbers are clamped by that same resolver. An invalid
+ * `timer_stamps`/`timerStamps` value is dropped (and any invalid camelCase
+ * `timerStamps` stripped) so `config.benchmark.timerStamps` is `undefined`.
  * Absent block ⇒ absent view (no phantom config).
  */
 const normaliseBenchmark = (config: Record<string, unknown>): PerfGymConfig["benchmark"] => {
   const block = asRecord(config.benchmark);
   if (block === null) return undefined;
-  const raw = block.warmupIterations ?? block.warmup_iterations;
+  const { timerStamps: rawCamelTimerStamps, warmupIterations: rawCamelWarmup, ...rest } = block;
+  const rawWarmup = rawCamelWarmup ?? block.warmup_iterations;
+  const rawTimerStamps = rawCamelTimerStamps ?? block.timer_stamps;
   return {
-    ...block,
-    ...(typeof raw === "number" ? { warmupIterations: raw } : {}),
+    ...rest,
+    ...(typeof rawWarmup === "number" ? { warmupIterations: rawWarmup } : {}),
+    ...(isTimerStampPolicy(rawTimerStamps) ? { timerStamps: rawTimerStamps } : {}),
   } as PerfGymConfig["benchmark"];
 };
 
 /**
  * Normalise the documented per-metric `require_checksum` flag (snake_case,
- * ticket #54) onto the camelCase `requireChecksum` field of the typed metric
- * shape. Strict opt-in: the flag only appears when the YAML carries it —
- * absent key ⇒ absent field (never defaulted into enforcement). A
- * non-boolean value is dropped so the runner's default (no enforcement)
- * applies.
+ * ticket #54) and `require_timer_stamp` flag (ticket #86, #103) onto the
+ * camelCase `requireChecksum` / `requireTimerStamp` fields of the typed metric
+ * shape. Strict opt-in: each flag only appears when the YAML carries a valid
+ * boolean — absent key ⇒ absent field (never defaulted into enforcement). A
+ * non-boolean value is dropped (and any invalid camelCase property stripped)
+ * so the runner's default applies.
  */
 const normaliseMetrics = (config: Record<string, unknown>): PerfGymConfig["metrics"] => {
   const metrics = Array.isArray(config.metrics) ? config.metrics : [];
   return metrics.map((entry) => {
     const metric = asRecord(entry) ?? {};
-    const flag = metric.requireChecksum ?? metric.require_checksum;
-    const timerFlag = metric.requireTimerStamp ?? metric.require_timer_stamp;
-    const timeout = metric.timeoutMs ?? metric.timeout_ms;
+    const {
+      requireChecksum: rawCamelChecksum,
+      requireTimerStamp: rawCamelTimerFlag,
+      timeoutMs: rawCamelTimeout,
+      ...rest
+    } = metric;
+    const flag = rawCamelChecksum ?? metric.require_checksum;
+    const timerFlag = rawCamelTimerFlag ?? metric.require_timer_stamp;
+    const timeout = rawCamelTimeout ?? metric.timeout_ms;
     return {
-      ...metric,
+      ...rest,
       ...(typeof flag === "boolean" ? { requireChecksum: flag } : {}),
       ...(typeof timerFlag === "boolean" ? { requireTimerStamp: timerFlag } : {}),
       ...(typeof timeout === "number" ? { timeoutMs: timeout } : {}),
