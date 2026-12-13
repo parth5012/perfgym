@@ -992,7 +992,7 @@ export class McpServerCoordinator {
       const language = this.languageForFile(file);
       for (const rule of rules) {
         const lang = (rule as AstRule).language ?? language;
-        const result = parseAndMatch(rule.pattern, content, lang);
+        const result = parseAndMatch(rule.pattern, content, lang, (rule as AstRule).inside);
         if (result.error) {
           // R6: collect the failure — do not pretend the rule ran.
           scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${result.error}`);
