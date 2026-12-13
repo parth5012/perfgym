@@ -28,7 +28,7 @@ metrics:
     goal: "minimize" | "maximize"
     weight: number
     require_checksum?: boolean  # strict opt-in: re-collect/fail on a missing or mismatched blackhole() checksum (FLAW-10)
-    require_timer_stamp?: boolean  # strict opt-in: re-collect/fail when no __perfgym_stamp__ is published (FLAW-09)
+    require_timer_stamp?: boolean  # per-metric override over benchmark.timer_stamps (camelCase: requireTimerStamp) (FLAW-09)
 
 agent_budget:
   max_iterations?: number
@@ -37,6 +37,7 @@ agent_budget:
 
 benchmark:
   warmup_iterations?: number  # discarded warm-up spawns before sampling; default 5, range 0-20
+  timer_stamps?: "auto" | "required" | "disabled"  # global timer-stamp policy; default "auto" (camelCase: timerStamps)
 
 components:
   - name: string
@@ -46,20 +47,70 @@ components:
 ```
 
 **Warm-up isolation & immutable timers.** Before the first measured sample the
-runner executes `benchmark.warmup_iterations` (default 5) *discarded* process
-spawns with an identical command and environment; their outputs are never
-stored or counted. Every spawn is additionally injected — automatically, with
-no opt-in — with a bootstrap that runs before user code, freezes `Date`,
-`Date.prototype.getTime`, `globalThis.performance`, `process.hrtime` and
-`process.hrtime.bigint` (originals reachable through the documented escape
-hatch `globalThis.__perfgymOriginalTimers`), and emits a monotonic
-before/after stamp per sample; a tampered, zero-elapsed, or non-monotonic
-stamp rejects the sample and it is re-collected within the sample budget.
-Documented limitations: each sample is a separate process spawn, so an
-in-process V8 warm-up cannot be imposed on an arbitrary user command (JIT
-warm-up inside one process stays the harness's responsibility), and non-Node
-benchmark commands are unaffected by the timer bootstrap because
-`NODE_OPTIONS` only reaches Node.js processes.
+runner executes `benchmark.warmup_iterations` (default 5, clamped 0–20)
+*discarded* process spawns with an identical command and environment; their
+outputs are never stored or counted. Every spawn is additionally injected —
+automatically, with no opt-in — with `TIMER_BOOTSTRAP_SOURCE` via
+`NODE_OPTIONS=--import data:text/javascript,...` before user code loads,
+freezing `Date`, `Date.prototype.getTime`, `globalThis.performance`,
+`process.hrtime` and `process.hrtime.bigint` (originals reachable through the
+documented escape hatch `globalThis.__perfgymOriginalTimers`), and flushing a
+monotonic before/after `__perfgym_stamp__{...}` line synchronously to fd 2 on
+process exit. To prevent user code from stripping the exit stamp listener, the
+bootstrap wraps `process.removeAllListeners`, `process.removeListener`, and
+`process.off` and locks those own-properties on `process` via
+`Object.defineProperty` (`writable: false`, `configurable: false`) without
+mutating `EventEmitter.prototype` globally, so `stampOnExit` survives
+`process.removeAllListeners("exit")`, `process.removeAllListeners()`,
+`process.removeAllListeners(undefined)`, `process.removeListener("exit", fn)`,
+and `process.off("exit", fn)`. Any tampered, zero-elapsed (`after <= before`),
+or non-monotonic stamp unconditionally rejects the sample and re-collects it
+within the shared `sampleCount` re-collection budget.
+
+**Hybrid timer-stamp policy (`benchmark.timer_stamps` & `metrics[].require_timer_stamp`).**
+`TimerStampPolicy` supports `"auto" | "required" | "disabled"`, configured
+globally via `benchmark.timer_stamps` (or `benchmark.timerStamps`, defaulting
+to `"auto"` when omitted or invalid) and overridden per metric by boolean
+`metrics[].require_timer_stamp` (or `metrics[].requireTimerStamp`).
+`resolveTimerStampRequirement(globalPolicy, metricFlag)` resolves an explicit
+per-metric boolean first (`true` requires stamps; `false` disables missing-stamp
+rejection); otherwise `"required"` resolves to `true`, `"disabled"` to `false`,
+and `"auto"` / `undefined` to `undefined`:
+- **Runtime-evidence `"auto"` mode (`undefined`, default):** `runBenchmark`
+  tracks `sawStamp` across warm-up spawns and measured samples. Because
+  `NODE_OPTIONS` is inherited by child processes (covering direct `node`,
+  `npm run`, shell wrappers, and Node shebang scripts), any spawn emitting
+  `__perfgym_stamp__` sets `sawStamp = true`. Once armed, any subsequent
+  measured sample missing a stamp is rejected and re-collected within the shared
+  `sampleCount` budget (tracked by `missingStampRejections`, failing on budget
+  exhaustion with a distinct `"missing required timer stamp"` error). Non-Node
+  commands (e.g., Python, Rust, Go, Kotlin, or shell `echo`) ignore
+  `NODE_OPTIONS`, never emit `__perfgym_stamp__`, and pass unaffected under
+  `"auto"` with `BenchmarkDistribution.timerStampsVerified` left unset
+  (`undefined`).
+- **`"required"` (`true`):** Every measured sample must emit a valid
+  `__perfgym_stamp__`; missing stamps increment `missingStampRejections` and
+  trigger re-collection until accepted or budget-exhausted.
+- **`"disabled"` (`false`):** Missing stamps are permitted even if warm-up
+  spawns or earlier samples emitted stamps, while present-stamp validation
+  (`areTimerStampsValid`) remains unconditional so any tampered, zero-elapsed,
+  or non-monotonic stamp is still rejected.
+- **Verification & checksum non-exemption:** `BenchmarkDistribution.timerStampsVerified`
+  is set to `true` only when every accepted measured sample carried a valid
+  `__perfgym_stamp__`. Stamp verification runs before stdout parsing and
+  checksum checks, so a valid `blackhole()` checksum never exempts a sample from
+  a missing required timer stamp.
+- **Documented & residual limits:** Each sample is a separate process spawn, so
+  in-process V8 JIT warm-up remains the harness's responsibility. Non-Node
+  commands are unaffected by `NODE_OPTIONS` under `"auto"` and `"disabled"`.
+  Pre-existing `--require` / `-r` preloads in `NODE_OPTIONS` run before
+  `--import` and are rejected fail-closed (`hasNodeRequirePreload`). Residual
+  ways a Node child can still suppress `__perfgym_stamp__` emission (while
+  frozen timer surfaces remain un-modifiable) are `SIGKILL`, `process._exit()`,
+  closing fd 2, calling `EventEmitter.prototype.removeAllListeners.call(process, ...)`
+  or `EventEmitter.prototype.removeListener.call(process, ...)` directly, and
+  Node runtimes lacking `process.getBuiltinModule` (< 20.16 / < 22.3), where
+  the guard degrades to emitting no stamp rather than crashing child processes.
 
 **Black-hole sink & checksum verification (FLAW-10).** A benchmark command whose
 metric value is never consumed may be eliminated by V8's dead-code elimination,
