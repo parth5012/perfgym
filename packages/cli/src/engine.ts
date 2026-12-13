@@ -204,24 +204,29 @@ const isTimerStampPolicy = (value: unknown): value is TimerStampPolicy =>
  * `PerfGymConfig["benchmark"]` shape (tickets #53, #86, #103). The YAML
  * spells the warm-up count `benchmark.warmup_iterations` and the timer-stamp
  * policy `benchmark.timer_stamps` (snake_case, matching the `agent_budget`
- * convention); both spellings are accepted. A non-numeric warm-up value is
- * dropped so the runner's `resolveWarmupCount` default of 5 applies;
- * out-of-range numbers are clamped by that same resolver. An invalid
- * `timer_stamps`/`timerStamps` value is dropped (and any invalid camelCase
- * `timerStamps` stripped) so `config.benchmark.timerStamps` is `undefined`.
+ * convention); both spellings are accepted using first-valid-candidate
+ * precedence (an invalid camelCase value is ignored in favour of a valid
+ * snake_case value, and dropped if neither is valid). A non-numeric warm-up
+ * value is dropped so the runner's `resolveWarmupCount` default of 5 applies;
+ * out-of-range numbers are clamped by that same resolver.
  * Absent block ⇒ absent view (no phantom config).
  */
 const normaliseBenchmark = (config: Record<string, unknown>): PerfGymConfig["benchmark"] => {
   const block = asRecord(config.benchmark);
   if (block === null) return undefined;
   const { timerStamps: rawCamelTimerStamps, warmupIterations: rawCamelWarmup, ...rest } = block;
-  const rawWarmup = typeof rawCamelWarmup === "number" ? rawCamelWarmup : block.warmup_iterations;
+  const rawWarmup =
+    typeof rawCamelWarmup === "number" && Number.isFinite(rawCamelWarmup)
+      ? rawCamelWarmup
+      : block.warmup_iterations;
   const rawTimerStamps = isTimerStampPolicy(rawCamelTimerStamps)
     ? rawCamelTimerStamps
     : block.timer_stamps;
   return {
     ...rest,
-    ...(typeof rawWarmup === "number" ? { warmupIterations: rawWarmup } : {}),
+    ...(typeof rawWarmup === "number" && Number.isFinite(rawWarmup)
+      ? { warmupIterations: rawWarmup }
+      : {}),
     ...(isTimerStampPolicy(rawTimerStamps) ? { timerStamps: rawTimerStamps } : {}),
   } as PerfGymConfig["benchmark"];
 };
@@ -231,9 +236,9 @@ const normaliseBenchmark = (config: Record<string, unknown>): PerfGymConfig["ben
  * ticket #54) and `require_timer_stamp` flag (ticket #86, #103) onto the
  * camelCase `requireChecksum` / `requireTimerStamp` fields of the typed metric
  * shape. Strict opt-in: each flag only appears when the YAML carries a valid
- * boolean — absent key ⇒ absent field (never defaulted into enforcement). A
- * non-boolean value is dropped (and any invalid camelCase property stripped)
- * so the runner's default applies.
+ * boolean (first valid camelCase/snake_case value wins) — absent key ⇒ absent
+ * field (never defaulted into enforcement). Non-boolean camelCase values fall
+ * back to snake_case and are dropped if neither is valid.
  */
 const normaliseMetrics = (config: Record<string, unknown>): PerfGymConfig["metrics"] => {
   const metrics = Array.isArray(config.metrics) ? config.metrics : [];
@@ -248,12 +253,15 @@ const normaliseMetrics = (config: Record<string, unknown>): PerfGymConfig["metri
     const flag = typeof rawCamelChecksum === "boolean" ? rawCamelChecksum : metric.require_checksum;
     const timerFlag =
       typeof rawCamelTimerFlag === "boolean" ? rawCamelTimerFlag : metric.require_timer_stamp;
-    const timeout = typeof rawCamelTimeout === "number" ? rawCamelTimeout : metric.timeout_ms;
+    const timeout =
+      typeof rawCamelTimeout === "number" && Number.isFinite(rawCamelTimeout)
+        ? rawCamelTimeout
+        : metric.timeout_ms;
     return {
       ...rest,
       ...(typeof flag === "boolean" ? { requireChecksum: flag } : {}),
       ...(typeof timerFlag === "boolean" ? { requireTimerStamp: timerFlag } : {}),
-      ...(typeof timeout === "number" ? { timeoutMs: timeout } : {}),
+      ...(typeof timeout === "number" && Number.isFinite(timeout) ? { timeoutMs: timeout } : {}),
     } as PerfGymConfig["metrics"][number];
   });
 };

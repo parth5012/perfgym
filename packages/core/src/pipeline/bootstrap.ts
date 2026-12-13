@@ -35,16 +35,16 @@
  *   Python/Rust/Go/Kotlin commands, so non-Node benchmarks are unaffected.
  * - Exit-listener protection guards `process.removeAllListeners`,
  *   `process.removeListener`, and `process.off` (including prototype-child or
- *   shared-`_events` receivers) without mutating `EventEmitter.prototype`
- *   globally. Residual ways a child can still suppress the stamp (while frozen
- *   timer surfaces remain un-modifiable): signal termination (`SIGKILL`,
- *   `SIGTERM`, `SIGINT`, `process.abort()`), `process.reallyExit()` (or
- *   `process._exit()` where available), closed fd 2, `process.emit` /
- *   `delete process._events.exit` manipulation, `process.prependListener` /
- *   `prependOnceListener` preemption, invoking
- *   `EventEmitter.prototype.removeListener.call(process, ...)` /
- *   `off.call(process, ...)` directly, or Node runtimes lacking
- *   `process.getBuiltinModule` (< 20.16 / < 22.3).
+ *   bootstrap-time shared-`_events` receivers) without mutating
+ *   `EventEmitter.prototype` globally. Residual ways a child can still
+ *   suppress the stamp (while frozen timer surfaces remain un-modifiable):
+ *   signal termination (`SIGKILL`, `SIGTERM`, `SIGINT`, `process.abort()`),
+ *   `process.reallyExit()` (or `process._exit()` where available), closed fd 2,
+ *   `process.emit` / `delete process._events.exit` manipulation,
+ *   `process.prependListener` / `prependOnceListener` preemption, invoking
+ *   `EventEmitter.prototype.removeAllListeners.call(process, ...)` /
+ *   `removeListener.call(process, ...)` / `off.call(process, ...)` directly,
+ *   or Node runtimes lacking `process.getBuiltinModule` (< 20.16 / < 22.3).
  * - Every measured sample is a separate process spawn, so an in-process V8
  *   warm-up cannot be imposed on an arbitrary user command; JIT warm-up
  *   inside one process remains the responsibility of the user's harness.
