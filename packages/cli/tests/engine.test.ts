@@ -447,6 +447,7 @@ metrics:
       ["benchmark:\n  timerStamps: \"always\"\n", undefined],
       ["benchmark:\n  timer_stamps: true\n", undefined],
       ["benchmark:\n  timerStamps: 123\n", undefined],
+      ["benchmark:\n  timerStamps: \"bogus\"\n  timer_stamps: \"required\"\n", "required"],
       ["benchmark:\n  warmup_iterations: 2\n", undefined],
     ] as const) {
       const dir = writeConfig(`${baseHeader}${yamlBlock}`);

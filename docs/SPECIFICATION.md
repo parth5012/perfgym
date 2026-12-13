@@ -58,12 +58,14 @@ documented escape hatch `globalThis.__perfgymOriginalTimers`), and flushing a
 monotonic before/after `__perfgym_stamp__{...}` line synchronously to fd 2 on
 process exit. To prevent user code from stripping the exit stamp listener, the
 bootstrap wraps `process.removeAllListeners`, `process.removeListener`, and
-`process.off` and locks those own-properties on `process` via
+`process.off` (covering prototype-child receivers such as `Object.create(process)`)
+and locks those own-properties on `process` via
 `Object.defineProperty` (`writable: false`, `configurable: false`) without
 mutating `EventEmitter.prototype` globally, so `stampOnExit` survives
 `process.removeAllListeners("exit")`, `process.removeAllListeners()`,
 `process.removeAllListeners(undefined)`, `process.removeListener("exit", fn)`,
-and `process.off("exit", fn)`. Any tampered, zero-elapsed (`after <= before`),
+and `process.off("exit", fn)` (with `stampOnExit` kept in place rather than
+re-added). Any tampered, zero-elapsed (`after <= before`),
 or non-monotonic stamp unconditionally rejects the sample and re-collects it
 within the shared `sampleCount` re-collection budget.
 
@@ -106,11 +108,18 @@ and `"auto"` / `undefined` to `undefined`:
   Pre-existing `--require` / `-r` preloads in `NODE_OPTIONS` run before
   `--import` and are rejected fail-closed (`hasNodeRequirePreload`). Residual
   ways a Node child can still suppress `__perfgym_stamp__` emission (while
-  frozen timer surfaces remain un-modifiable) are `SIGKILL`, `process._exit()`,
-  closing fd 2, calling `EventEmitter.prototype.removeAllListeners.call(process, ...)`
-  or `EventEmitter.prototype.removeListener.call(process, ...)` directly, and
-  Node runtimes lacking `process.getBuiltinModule` (< 20.16 / < 22.3), where
-  the guard degrades to emitting no stamp rather than crashing child processes.
+  frozen timer surfaces remain un-modifiable) are fatal signal termination
+  (`SIGKILL`, `SIGTERM`, `SIGINT`, `process.abort()`), `process.reallyExit()`
+  (or `process._exit()` where available), closing fd 2, `process.emit` or
+  `delete process._events.exit` manipulation, `process.prependListener` /
+  `prependOnceListener` preemption, calling
+  `EventEmitter.prototype.removeListener.call(process, ...)` /
+  `off.call(process, ...)` directly, and Node runtimes lacking
+  `process.getBuiltinModule` (< 20.16 / < 22.3), where the guard degrades to
+  emitting no stamp rather than crashing child processes. Note also that
+  `__perfgym_stamp__` proves stamp presence and monotonicity rather than
+  cryptographic origin if a child both bypasses the exit hook and writes a
+  forged stamp line.
 
 **Black-hole sink & checksum verification (FLAW-10).** A benchmark command whose
 metric value is never consumed may be eliminated by V8's dead-code elimination,
