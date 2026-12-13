@@ -22,7 +22,7 @@ import type {
   WorkspaceContext,
 } from "../index.js";
 import { runInvariantGate } from "./invariants.js";
-import { computeMetricResult, runBenchmark } from "./benchmark.js";
+import { computeMetricResult, resolveTimerStampRequirement, runBenchmark } from "./benchmark.js";
 import { computeFitnessVerdict } from "./fitness.js";
 
 /**
@@ -380,6 +380,10 @@ export class EvaluationPipeline {
         opts?.harnessDir !== undefined ? opts.harnessDir : pipeline.#frozenHarnessDir;
 
       for (const metricConfig of pipeline.#config.metrics) {
+        const requireTimerStamp = resolveTimerStampRequirement(
+          pipeline.#config.benchmark?.timerStamps,
+          metricConfig.requireTimerStamp
+        );
         const stage3: BenchmarkDistribution | RejectedEnveloped = yield* Effect.catchIf(
           runBenchmark({
             command: metricConfig.command,
@@ -390,7 +394,7 @@ export class EvaluationPipeline {
             ...(metricConfig.timeoutMs !== undefined ? { timeoutMs: metricConfig.timeoutMs } : {}),
             // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
             ...(metricConfig.requireChecksum === true ? { requireChecksum: true } : {}),
-            ...(metricConfig.requireTimerStamp === true ? { requireTimerStamp: true } : {}),
+            ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
             ...(harnessEnforcementDir !== null && harnessEnforcementDir !== ""
               ? { harnessDir: harnessEnforcementDir }
               : {}),

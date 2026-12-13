@@ -1,5 +1,5 @@
 import { loadConfig, loadSession } from "../engine.js";
-import { runBenchmark, runInvariantGate } from "../../../core/src/index.js";
+import { resolveTimerStampRequirement, runBenchmark, runInvariantGate } from "../../../core/src/index.js";
 import { Effect } from "effect";
 
 export interface CiResult {
@@ -36,6 +36,10 @@ export async function runCiCommand(): Promise<CiResult> {
     lines.push("", "| Metric | Baseline | Current | Δ |", "|---|---:|---:|---:|");
     for (const metric of config.metrics) {
       const base = baseline[metric.name];
+      const requireTimerStamp = resolveTimerStampRequirement(
+        config.benchmark?.timerStamps,
+        metric.requireTimerStamp,
+      );
       try {
         const dist: any = await Effect.runPromise(
           runBenchmark({
@@ -44,7 +48,7 @@ export async function runCiCommand(): Promise<CiResult> {
             unit: metric.unit ?? "count",
             ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
             ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
-            ...(metric.requireTimerStamp === true ? { requireTimerStamp: true } : {}),
+            ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
           }),
         );
         const current = dist.p50;

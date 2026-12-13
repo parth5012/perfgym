@@ -14,6 +14,7 @@ import {
   resolveTargetGlobs,
 } from "../src/commands/lifecycle.js";
 import { saveSession, saveLiveSession } from "../src/engine.js";
+import { runCiCommand } from "../src/commands/ci.js";
 import { initialSessionState, serializeSessionState } from "../../core/src/index.js";
 
 const STATE_FILE = path.join(".perfgym", "state.json");
@@ -911,5 +912,67 @@ metrics:
     const source = await fs.promises.readFile(entryPath, "utf8");
     expect(source).not.toMatch(/(?<!Async)\)\.parse\(process\.argv\)/);
     expect(source).toContain("await program.parseAsync(process.argv)");
+  });
+
+  it("runCiCommand enforces benchmark.timerStamps: required and honors per-metric requireTimerStamp: false (ticket #104)", async () => {
+    const setupCiDir = (metricOverride?: string): string => {
+      const dir = track(
+        fs.mkdtempSync(path.join(tmpdir(), "perfgym-ci-timer-")),
+      );
+      fs.writeFileSync(
+        path.join(dir, ".perfgym.yaml"),
+        `
+version: "1.0"
+target:
+  name: "ci-timer-test"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+benchmark:
+  warmup_iterations: 0
+  timerStamps: "required"
+metrics:
+  - name: "latency"
+    command: "echo 42"
+    goal: "minimize"
+    weight: 1
+${metricOverride ?? ""}`,
+        "utf8",
+      );
+      saveSession(dir, {
+        version: "1.0",
+        initializedAt: 1,
+        updatedAt: 2,
+        targetName: "ci-timer-test",
+        baselineMetrics: { latency: 100 },
+        invariantsPassed: true,
+        bestFitnessScore: 0,
+        acceptedStepCount: 0,
+        totalStepCount: 0,
+      });
+      return dir;
+    };
+
+    const prevCwd = process.cwd();
+    const requiredDir = setupCiDir();
+    try {
+      process.chdir(requiredDir);
+      const failed = await runCiCommand();
+      expect(failed.passed).toBe(false);
+      expect(failed.exitCode).toBe(1);
+    } finally {
+      process.chdir(prevCwd);
+    }
+
+    const overrideDir = setupCiDir("    requireTimerStamp: false\n");
+    try {
+      process.chdir(overrideDir);
+      const passed = await runCiCommand();
+      expect(passed.passed).toBe(true);
+      expect(passed.exitCode).toBe(0);
+    } finally {
+      process.chdir(prevCwd);
+    }
   });
 });
