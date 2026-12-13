@@ -290,4 +290,35 @@ describe("timer bootstrap — exit-listener hardening (ticket #86 / #100)", () =
     expect(stamps[0]?.tampered).toBe(false);
     expect(isValidTimerStamp(stamps[0]!)).toBe(true);
   });
+
+  it("does not emit newListener or lose first-listener ordering when a newListener observer watches removeAllListeners('exit')", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      let observerFired = false;
+      const userExit = () => {};
+      process.on("exit", userExit);
+      process.once("exit", () => {});
+      process.on("newListener", (ev) => {
+        if (ev === "exit") {
+          observerFired = true;
+          process.exit(0);
+        }
+      });
+      process.removeAllListeners("exit");
+      console.log(JSON.stringify({
+        observerFired,
+        remainingExitListeners: process.listeners("exit").length,
+      }));
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      observerFired: false,
+      remainingExitListeners: 1,
+    });
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
 });
