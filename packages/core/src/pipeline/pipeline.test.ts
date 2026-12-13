@@ -434,6 +434,57 @@ describe("EvaluationPipeline — stage 3 benchmark failures", () => {
     expect(step.fitnessScore).toBe(-Infinity);
     expect(step.revertReason).toContain("timed out after 300ms");
   });
+
+  it("rejects non-Node echo 42 when benchmark.timerStamps is required, and allows per-metric requireTimerStamp: false override (ticket #104)", async () => {
+    const requiredSandbox = makeSandbox({ metricCommand: "echo 42" });
+    try {
+      const requiredConfig: PerfGymConfig = {
+        ...requiredSandbox.config,
+        benchmark: { warmupIterations: 0, timerStamps: "required" },
+      };
+      const requiredPipeline = new EvaluationPipeline(
+        requiredConfig,
+        new AstLinterEngine([], requiredSandbox.sandboxDir)
+      );
+      const rejected = await requiredPipeline.evaluateStep(
+        contextFor(requiredSandbox.sandboxDir),
+        ["src/hot.ts"],
+        { baselineMetrics: BASELINE, samples: SAMPLES }
+      );
+      expect(rejected.accepted).toBe(false);
+      expect(rejected.fitnessScore).toBe(-Infinity);
+      expect(rejected.revertReason).toMatch(/missing required timer stamp/i);
+    } finally {
+      rmSync(requiredSandbox.sandboxDir, { recursive: true, force: true });
+    }
+
+    const overrideSandbox = makeSandbox({ metricCommand: "echo 42" });
+    try {
+      const overrideConfig: PerfGymConfig = {
+        ...overrideSandbox.config,
+        benchmark: { warmupIterations: 0, timerStamps: "required" },
+        metrics: [
+          {
+            ...overrideSandbox.config.metrics[0]!,
+            requireTimerStamp: false,
+          },
+        ],
+      };
+      const overridePipeline = new EvaluationPipeline(
+        overrideConfig,
+        new AstLinterEngine([], overrideSandbox.sandboxDir)
+      );
+      const accepted = await overridePipeline.evaluateStep(
+        contextFor(overrideSandbox.sandboxDir),
+        ["src/hot.ts"],
+        { baselineMetrics: BASELINE, samples: SAMPLES }
+      );
+      expect(accepted.accepted).toBe(true);
+      expect(accepted.metrics[0]?.value).toBe(42);
+    } finally {
+      rmSync(overrideSandbox.sandboxDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // ============================================================================

@@ -555,3 +555,66 @@ describe("resolveTimerStampRequirement (ticket #86 / #100)", () => {
     }
   });
 });
+
+describe("runBaseline timer-stamp wiring (ticket #104)", () => {
+  const writeConfig = (body: string): string => {
+    const dir = makeDir();
+    fs.writeFileSync(path.join(dir, ".perfgym.yaml"), body, "utf8");
+    return dir;
+  };
+
+  it("rejects non-Node echo 42 when benchmark.timerStamps is required and honors per-metric requireTimerStamp: false override", async () => {
+    const requiredDir = writeConfig(`
+version: "1.0"
+target:
+  name: "timer-baseline-required"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+benchmark:
+  warmup_iterations: 0
+  timerStamps: "required"
+metrics:
+  - name: "latency"
+    command: "echo 42"
+    goal: "minimize"
+    weight: 1
+`);
+    try {
+      const failed = await Effect.runPromise(runBaseline({ cwd: requiredDir, samples: 1 }));
+      expect(failed.success).toBe(false);
+      if (!failed.success) {
+        expect(failed.error).toMatch(/missing required timer stamp/i);
+      }
+    } finally {
+      fs.rmSync(requiredDir, { recursive: true, force: true });
+    }
+
+    const overrideDir = writeConfig(`
+version: "1.0"
+target:
+  name: "timer-baseline-override"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+benchmark:
+  warmup_iterations: 0
+  timerStamps: "required"
+metrics:
+  - name: "latency"
+    command: "echo 42"
+    goal: "minimize"
+    weight: 1
+    requireTimerStamp: false
+`);
+    try {
+      const ok = await Effect.runPromise(runBaseline({ cwd: overrideDir, samples: 1 }));
+      expect(ok.success).toBe(true);
+      expect(ok.state?.baselineMetrics.latency).toBe(42);
+    } finally {
+      fs.rmSync(overrideDir, { recursive: true, force: true });
+    }
+  });
+});

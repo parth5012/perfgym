@@ -6,6 +6,7 @@ import {
   EvaluationPipeline,
   runInvariantGate,
   runBenchmark,
+  resolveTimerStampRequirement,
   NegativeMemoryCache,
   hashMutatedFiles,
   DEFAULT_NEGATIVE_MEMORY_ENTRIES,
@@ -741,6 +742,10 @@ export function runBaseline(
     const baselineDistributions: Record<string, BenchmarkDistribution> = {};
 
     for (const metric of config.metrics) {
+      const requireTimerStamp = resolveTimerStampRequirement(
+        config.benchmark?.timerStamps,
+        metric.requireTimerStamp,
+      );
       const benchExit = yield* Effect.exit(
         runBenchmark({
           command: metric.command,
@@ -751,8 +756,8 @@ export function runBaseline(
           ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
           // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
           ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
-          // Ticket #86: timer-stamp requirement.
-          ...(metric.requireTimerStamp === true ? { requireTimerStamp: true } : {}),
+          // Ticket #86 / #104: resolved timer-stamp requirement.
+          ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
         }),
       );
 

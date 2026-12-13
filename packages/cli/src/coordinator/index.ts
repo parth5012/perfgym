@@ -26,6 +26,7 @@ import {
   InMemorySandboxDriver,
   runInvariantGate,
   runBenchmark,
+  resolveTimerStampRequirement,
   computeMetricResult,
   matchesGlob,
   SandboxLockBusyError,
@@ -612,6 +613,10 @@ export class McpServerCoordinator {
     const baselineDistributions: Record<string, BenchmarkDistribution> = {};
 
     for (const metric of this.config.metrics) {
+      const requireTimerStamp = resolveTimerStampRequirement(
+        this.config.benchmark?.timerStamps,
+        metric.requireTimerStamp
+      );
       const benchExit = await Effect.runPromiseExit(
         runBenchmark({
           command: metric.command,
@@ -622,7 +627,7 @@ export class McpServerCoordinator {
           ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
           // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
           ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
-          ...(metric.requireTimerStamp === true ? { requireTimerStamp: true } : {}),
+          ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
         })
       );
 
@@ -1059,6 +1064,10 @@ export class McpServerCoordinator {
 
     const command = options.command ?? metricConfig.command;
     const samples = options.samples ?? 5;
+    const requireTimerStamp = resolveTimerStampRequirement(
+      this.config.benchmark?.timerStamps,
+      metricConfig.requireTimerStamp
+    );
 
     const benchExit = await Effect.runPromiseExit(
       runBenchmark({
@@ -1074,7 +1083,7 @@ export class McpServerCoordinator {
           : {}),
         // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
         ...(metricConfig.requireChecksum === true ? { requireChecksum: true } : {}),
-        ...(metricConfig.requireTimerStamp === true ? { requireTimerStamp: true } : {}),
+        ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
       })
     );
 

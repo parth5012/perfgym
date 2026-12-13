@@ -1370,5 +1370,43 @@ describe("McpServerCoordinator live-session wiring (Ticket #48)", () => {
     expect((blob as { bestScore: number | null }).bestScore).toBeNull();
     expect((blob as { bestStep: number | null }).bestStep).toBeNull();
   });
+
+  it("handleBaseline and handleBenchmark enforce benchmark.timerStamps: required and honor per-metric requireTimerStamp: false (ticket #104)", async () => {
+    const requiredConfig: PerfGymConfig = {
+      ...config,
+      benchmark: { warmupIterations: 0, timerStamps: "required" },
+      metrics: [
+        {
+          ...config.metrics[0]!,
+          command: "echo 42",
+        },
+      ],
+    };
+    coordinator.updateConfig(requiredConfig);
+
+    await expect(coordinator.handleBaseline({ samples: 1 })).rejects.toThrow(
+      /missing required timer stamp/i,
+    );
+    await expect(coordinator.handleBenchmark({ samples: 1 })).rejects.toThrow(
+      /missing required timer stamp/i,
+    );
+
+    const overrideConfig: PerfGymConfig = {
+      ...requiredConfig,
+      metrics: [
+        {
+          ...requiredConfig.metrics[0]!,
+          requireTimerStamp: false,
+        },
+      ],
+    };
+    coordinator.updateConfig(overrideConfig);
+
+    const baselineOutcome = await coordinator.handleBaseline({ samples: 1 });
+    expect(baselineOutcome.baselineMetrics.latency).toBe(42);
+
+    const benchOutcome = await coordinator.handleBenchmark({ samples: 1 });
+    expect(benchOutcome.currentValue).toBe(42);
+  });
 });
 
