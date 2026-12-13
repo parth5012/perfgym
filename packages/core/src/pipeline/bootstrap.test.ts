@@ -208,3 +208,86 @@ describe("monotonic tripwire stamps (AC4)", () => {
     }
   });
 });
+
+describe("timer bootstrap — exit-listener hardening (ticket #86 / #100)", () => {
+  const runChildWithBootstrap = (script: string) =>
+    spawnSync(process.execPath, ["-e", script], {
+      encoding: "utf8",
+      env: { ...process.env, NODE_OPTIONS: withTimerBootstrap(process.env.NODE_OPTIONS) },
+    });
+
+  it("still emits a tampered stamp when the child calls process.removeAllListeners('exit') after replacing Date.now", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      Date.now = () => 0;
+      process.removeAllListeners("exit");
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(true);
+    expect(stamps[0]!.after > stamps[0]!.before).toBe(true);
+  });
+
+  it("still emits an untampered valid stamp when the child calls process.removeAllListeners('exit') without replacing timers", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      process.removeAllListeners("exit");
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
+
+  it("still emits a valid stamp when the child calls no-arg process.removeAllListeners()", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      process.removeAllListeners();
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
+
+  it("still emits a valid stamp when the child calls process.removeListener('exit', fn) on process.listeners('exit')", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      for (const fn of process.listeners("exit")) {
+        process.removeListener("exit", fn);
+      }
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
+
+  it("still emits a valid stamp when the child calls process.off('exit', fn) on process.listeners('exit')", () => {
+    const result = runChildWithBootstrap(`
+      "use strict";
+      for (const fn of process.listeners("exit")) {
+        process.off("exit", fn);
+      }
+      console.log("42");
+    `);
+
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0);
+    const stamps = parseTimerStamps(result.stderr ?? "");
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]?.tampered).toBe(false);
+    expect(isValidTimerStamp(stamps[0]!)).toBe(true);
+  });
+});
