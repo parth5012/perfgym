@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { MetricResult } from "@perfgym/core";
+import type { MetricResult } from "../../../core/src/index.js";
 
 export interface WebMetricCommand {
   name: string;

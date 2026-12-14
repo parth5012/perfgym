@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import type { LintViolation } from "@perfgym/core";
-import type { CommandCapabilities, CommandExecutor } from "@perfgym/core";
+import type { LintViolation } from "../../core/src/index.js";
+import type { CommandCapabilities, CommandExecutor } from "../../core/src/index.js";
 
 export interface ConfigIntegrityResult {
   ok: boolean;

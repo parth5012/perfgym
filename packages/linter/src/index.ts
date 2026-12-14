@@ -3,7 +3,7 @@
  * AST Pattern Matching and Anti-Pattern Detection (ast-grep wrapper)
  */
 
-import type { LintViolation } from "@perfgym/core";
+import type { LintViolation } from "../../core/src/index.js";
 
 export interface AstRule {
   id: string;

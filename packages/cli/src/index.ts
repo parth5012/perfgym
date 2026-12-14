@@ -9,6 +9,8 @@
  * — and never at all in JSON mode, so machine consumers get clean text.
  */
 
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import chalk from "chalk";
 import {
@@ -822,7 +824,25 @@ program
 export { program };
 export * from "./coordinator/index.js";
 
-if (process.argv[1] && /\b(index\.[tj]s|perfgym(\.js)?)$/.test(process.argv[1])) {
+let cliExecuted = false;
+
+export async function runCli(argv: string[] = process.argv): Promise<void> {
+  if (cliExecuted) return;
+  cliExecuted = true;
+  await program.parseAsync(argv);
+}
+
+function isDirectEntrypoint(metaUrl: string): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectEntrypoint(import.meta.url)) {
+  cliExecuted = true;
   // R8: the runtime binary path must NOT use the non-awaiting program.parse()
   // — async lifecycle actions would not be awaited here, so output/exitCode
   // can be lost. parseAsync keeps the same no-parse-on-import guarantee.

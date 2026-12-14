@@ -5,7 +5,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
-import type { LintViolation, CommandExecutor } from "@perfgym/core";
+import type { LintViolation, CommandExecutor } from "../../core/src/index.js";
 import type { AstRule } from "./index.js";
 import { parseAndMatch } from "./matcher.js";
 import { totalPenalty, hasDisqualifier } from "./rules.js";

@@ -1,4 +1,4 @@
-import type { MetricCollector, BenchmarkDistribution } from "@perfgym/core";
+import type { MetricCollector, BenchmarkDistribution } from "../../../core/src/index.js";
 import { computeDistribution } from "./stats.js";
 
 export type SpanDurationProvider = () => number[] | Promise<number[]>;

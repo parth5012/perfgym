@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { AstRule } from "./index.js";
-import type { LintViolation } from "@perfgym/core";
+import type { LintViolation } from "../../core/src/index.js";
 
 export const RuleSchema = z.object({
   id: z.string().min(1),

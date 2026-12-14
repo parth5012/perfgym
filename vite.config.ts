@@ -1,7 +1,35 @@
-import { defineConfig } from "vitest/config";
-import { resolve } from "path";
+import { defineConfig, type Plugin } from "vitest/config";
+import { cpSync, existsSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
+import { resolve } from "node:path";
+
+const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")) as {
+  dependencies?: Record<string, string>;
+};
+
+const externalPackages = [
+  ...builtinModules,
+  ...builtinModules.map((mod) => `node:${mod}`),
+  ...Object.keys(pkg.dependencies ?? {}),
+  "playwright",
+];
+
+function copyLinterDefaultsPlugin(): Plugin {
+  return {
+    name: "perfgym-copy-linter-defaults",
+    writeBundle() {
+      const srcDefaults = resolve(__dirname, "packages/linter/src/defaults");
+      const distDefaults = resolve(__dirname, "dist/defaults");
+      if (!existsSync(srcDefaults)) {
+        this.error(`Missing linter defaults directory: ${srcDefaults}`);
+      }
+      cpSync(srcDefaults, distDefaults, { recursive: true });
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [copyLinterDefaultsPlugin()],
   resolve: {
     alias: {
       "@perfgym/core/bench": resolve(__dirname, "packages/core/src/bench/blackhole.ts"),
@@ -38,25 +66,13 @@ export default defineConfig({
         core: resolve(__dirname, "packages/core/src/index.ts"),
         bench: resolve(__dirname, "packages/core/src/bench/blackhole.ts"),
         linter: resolve(__dirname, "packages/linter/src/index.ts"),
-        "adapter-web": resolve(__dirname, "packages/adapters/web/src/index.ts")
+        "adapter-web": resolve(__dirname, "packages/adapters/web/src/index.ts"),
+        "mcp-server": resolve(__dirname, "packages/mcp-server/src/index.ts"),
       },
-      formats: ["es"]
+      formats: ["es"],
     },
     rollupOptions: {
-      external: [
-        "child_process",
-        "fs",
-        "fs/promises",
-        "path",
-        "os",
-        "events",
-        "util",
-        "commander",
-        "yaml",
-        "zod",
-        "chalk",
-        "playwright"
-      ]
-    }
-  }
+      external: externalPackages,
+    },
+  },
 });
