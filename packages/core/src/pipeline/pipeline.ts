@@ -691,7 +691,7 @@ function extractFreezablePaths(config: PerfGymConfig): string[] {
 
 /** Restore write bits recursively so an old snapshot can be replaced/cleaned. */
 function restoreWriteBits(dir: string): void {
-  let entries: string[] = [];
+  let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch {
@@ -719,7 +719,7 @@ function restoreWriteBits(dir: string): void {
  * harness snapshot is deeply read-only (M4).
  */
 function makeReadOnlyRecursive(dir: string): void {
-  let entries: string[] = [];
+  let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch {

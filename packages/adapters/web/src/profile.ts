@@ -22,7 +22,7 @@ const DEFAULT_INVARIANT = "npm test";
 const DEFAULT_GLOBS = ["src/**/*.{ts,tsx,js,jsx}", "app/**/*.{ts,tsx,js,jsx}"];
 
 export function detectWebProfile(root: string): WebPlatformProfile {
-  let pkg: any = {};
+  let pkg: any;
   try {
     pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   } catch {

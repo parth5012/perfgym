@@ -134,7 +134,9 @@ export function loadDefaultRules(): AstRule[] {
     const content = readFileSync(filePath, "utf8");
     return parseRules(content);
   } catch (err) {
-    throw new Error(`Failed to load default rules from rules.yaml: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Failed to load default rules from rules.yaml: ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
   }
 }
 

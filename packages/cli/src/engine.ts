@@ -1049,6 +1049,7 @@ export const exitCodeForError = (error: unknown): number => {
 };
 
 /** ANSI CSI sequences (colour is never part of a structured error document). */
+// eslint-disable-next-line no-control-regex
 const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** The four-key payload of the JSON error document (AC2). */
