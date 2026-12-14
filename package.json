@@ -4,22 +4,48 @@
   "description": "Autonomous Code Optimization & Linting Gym for AI Coding Agents",
   "type": "module",
   "main": "./dist/core.js",
+  "types": "./dist/types/core/src/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/types/core/src/index.d.ts",
       "import": "./dist/core.js"
     },
     "./bench": {
+      "types": "./dist/types/core/src/bench/blackhole.d.ts",
       "import": "./dist/bench.js"
+    },
+    "./linter": {
+      "types": "./dist/types/linter/src/index.d.ts",
+      "import": "./dist/linter.js"
+    },
+    "./cli": {
+      "types": "./dist/types/cli/src/index.d.ts",
+      "import": "./dist/cli.js"
+    },
+    "./mcp-server": {
+      "types": "./dist/types/mcp-server/src/index.d.ts",
+      "import": "./dist/mcp-server.js"
+    },
+    "./adapter-web": {
+      "types": "./dist/types/adapters/web/src/index.d.ts",
+      "import": "./dist/adapter-web.js"
     }
   },
+  "files": [
+    "bin",
+    "dist",
+    "README.md"
+  ],
   "bin": {
     "perfgym": "./bin/perfgym.js",
     "perfgym-mcp": "./bin/perfgym-mcp.js"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "dev": "vite",
     "test": "vitest run",
+    "smoke:pack": "node scripts/smoke-pack.mjs",
     "demo:pipeline": "tsx scripts/demo-pipeline-gradient.ts",
     "demo:sandbox": "node demo/server.mjs",
     "lint": "eslint . --ext .ts"

@@ -11,6 +11,7 @@
 import * as readline from "node:readline";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { Effect } from "effect";
 import {
@@ -787,13 +788,25 @@ export class PerfGymMcpServer {
   }
 }
 
-// When executed directly as entrypoint:
-if (
-  process.argv[1] &&
-  (/\b(packages\/mcp-server\/src\/index\.[tj]s|perfgym-mcp(\.js)?)$/).test(
-    process.argv[1]
-  )
-) {
+let mcpStarted = false;
+
+export function startMcpServer(): void {
+  if (mcpStarted) return;
+  mcpStarted = true;
   const server = new PerfGymMcpServer();
   server.listen();
+}
+
+function isDirectEntrypoint(metaUrl: string): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+// When executed directly as entrypoint:
+if (isDirectEntrypoint(import.meta.url)) {
+  startMcpServer();
 }

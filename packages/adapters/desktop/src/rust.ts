@@ -1,5 +1,5 @@
-import { PlainExecutor, execOrThrow, computeBenchmarkDistribution } from "@perfgym/core";
-import type { MetricCollector, BenchmarkDistribution } from "@perfgym/core";
+import { PlainExecutor, execOrThrow, computeBenchmarkDistribution } from "../../../core/src/index.js";
+import type { MetricCollector, BenchmarkDistribution } from "../../../core/src/index.js";
 
 export function parseCargoBenchJson(output: string): number[] {
   const samples: number[] = [];

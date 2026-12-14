@@ -1,4 +1,4 @@
-import type { MetricCollector, MetricResult } from "@perfgym/core";
+import type { MetricCollector, MetricResult } from "../../../../core/src/index.js";
 
 export class CdpMetricCollector implements MetricCollector {
   readonly name = "electron-cdp";

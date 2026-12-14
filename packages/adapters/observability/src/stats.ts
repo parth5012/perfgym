@@ -1,5 +1,5 @@
-import type { BenchmarkDistribution } from "@perfgym/core";
-import { computeBenchmarkDistribution } from "@perfgym/core";
+import type { BenchmarkDistribution } from "../../../core/src/index.js";
+import { computeBenchmarkDistribution } from "../../../core/src/index.js";
 
 export function computeDistribution(samples: number[], unit: string): BenchmarkDistribution {
   if (samples.length === 0) {

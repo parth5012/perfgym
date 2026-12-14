@@ -1,5 +1,5 @@
-import { PlainExecutor, execOrThrow } from "@perfgym/core";
-import type { MetricCollector, MetricResult } from "@perfgym/core";
+import { PlainExecutor, execOrThrow } from "../../../../core/src/index.js";
+import type { MetricCollector, MetricResult } from "../../../../core/src/index.js";
 
 export function parseDexSize(output: string): number {
   for (const line of output.split(/\r?\n/)) {

@@ -1,5 +1,5 @@
-import { PlainExecutor, execOrThrow } from "@perfgym/core";
-import type { MetricCollector, MetricResult } from "@perfgym/core";
+import { PlainExecutor, execOrThrow } from "../../../../core/src/index.js";
+import type { MetricCollector, MetricResult } from "../../../../core/src/index.js";
 
 export function parseLayoutTime(output: string): number {
   // Evaluate one line at a time: a layout label on one line and a timing on a
