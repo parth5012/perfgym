@@ -434,7 +434,7 @@ export function runOptimizationLoop(
         const pipeline = new EvaluationPipeline(config, linter, typechecker, executor);
 
         // The run's mutable session state — never null (seeded above).
-        let state = initialSession;
+        const state = initialSession;
         let bestFitness = state.bestFitnessScore ?? 0;
         let acceptedCount = 0;
         let consecutiveRejections = 0;
@@ -511,7 +511,7 @@ export function runOptimizationLoop(
           // for a rejected step), flushed to disk at every transition.
           live.setStatus("mutating");
 
-          let mutatedFiles: MutationFile[] = [];
+          let mutatedFiles: MutationFile[];
 
           if (options.generator) {
             const generator = options.generator;
@@ -611,19 +611,9 @@ export function runOptimizationLoop(
             if (maxTokens !== undefined && cumulativeTokens >= maxTokens) {
               stoppedReason = "budget-exhausted";
               log(chalk.yellow(`  Token budget exhausted (${cumulativeTokens} >= ${maxTokens}). Stopping.`));
-              // Apply this iteration's mutations before stopping so work is evaluated and kept
-              mutatedFiles = llmResult.mutations.map((m) => ({
-                relPath: m.path,
-                content: m.content,
-              }));
             } else if (maxCostUsd !== undefined && cumulativeCostUsd !== null && cumulativeCostUsd >= maxCostUsd) {
               stoppedReason = "budget-exhausted";
               log(chalk.yellow(`  Cost budget exhausted ($${cumulativeCostUsd.toFixed(4)} >= $${maxCostUsd}). Stopping.`));
-              // Apply this iteration's mutations before stopping so work is evaluated and kept
-              mutatedFiles = llmResult.mutations.map((m) => ({
-                relPath: m.path,
-                content: m.content,
-              }));
             }
 
             // Check if LLM call failed or skipped

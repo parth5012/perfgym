@@ -41,7 +41,7 @@ function readMetrics(path: string): ComponentMetric[] {
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (err) {
-    throw new Error(`invalid JSON: ${(err as Error).message}`);
+    throw new Error(`invalid JSON: ${(err as Error).message}`, { cause: err });
   }
   const list: RawComponentMetric[] = Array.isArray(raw)
     ? (raw as RawComponentMetric[])

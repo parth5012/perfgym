@@ -424,7 +424,8 @@ export class McpServerCoordinator {
         // reporting a rollback that never happened.
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(
-          `Rollback failed: git restore to '${targetCommit}' in '${workingDir}' did not complete (${msg}). The worktree may not match the requested state.`
+          `Rollback failed: git restore to '${targetCommit}' in '${workingDir}' did not complete (${msg}). The worktree may not match the requested state.`,
+          { cause: err },
         );
       }
     }
@@ -504,7 +505,7 @@ export class McpServerCoordinator {
     const currentValues = state.currentMetrics ?? state.baselineMetrics ?? {};
     const metricDeltas = state.metricDeltas ?? {};
 
-    let negativeMemoryEntries: NegativeMemoryEntry[] = [];
+    let negativeMemoryEntries: NegativeMemoryEntry[];
     try {
       negativeMemoryEntries = loadNegativeMemory(
         this.rootDir,
@@ -722,7 +723,7 @@ export class McpServerCoordinator {
     const live = liveSessionFor(this.rootDir);
     live.setStatus("mutating");
 
-    let modifiedFiles: string[] = [];
+    let modifiedFiles: string[];
     if (options.mutations && options.mutations.length > 0) {
       // F8: record the pre-mutation host-disk state BEFORE anything is written,
       // so a rejection can put the disk back while the driver reverts its map.
@@ -972,7 +973,7 @@ export class McpServerCoordinator {
     const scanErrors: string[] = [];
 
     for (const file of files) {
-      let content: string | null = null;
+      let content: string | null;
       try {
         content = await Effect.runPromise(this.driver.readFile(file));
       } catch {

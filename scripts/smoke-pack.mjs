@@ -204,6 +204,7 @@ try {
     } catch (err) {
       throw new Error(
         `Non-JSON line from perfgym-mcp: ${line}\nstderr: ${mcpRes.stderr}\n${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
       );
     }
   });

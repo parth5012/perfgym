@@ -39,7 +39,7 @@ invariants:
   command: "node -e 'process.exit(0)'"
 metrics:
   - name: "latency"
-    command: "node -e 'const fs = require(\\\"fs\\\"); const txt = fs.readFileSync(\\\"src/index.ts\\\", \\\"utf8\\\"); const m = txt.match(/value: (\\\\d+)/); console.log(JSON.stringify({ value: m ? parseInt(m[1]) : 100 }));'"
+    command: "node -e 'const fs = require(\\"fs\\"); const txt = fs.readFileSync(\\"src/index.ts\\", \\"utf8\\"); const m = txt.match(/value: (\\\\d+)/); console.log(JSON.stringify({ value: m ? parseInt(m[1]) : 100 }));'"
     goal: "minimize"
     weight: 1
     unit: "ms"

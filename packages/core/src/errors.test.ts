@@ -343,7 +343,7 @@ describe("error vocabulary invariants", () => {
       }),
   ];
 
-  type ErrorCtorFn = Function & { readonly name: string };
+  type ErrorCtorFn = (abstract new (...args: never[]) => unknown) & { readonly name: string };
 
   const exportedErrorClasses = Object.values(Errors).filter(
     (value) =>

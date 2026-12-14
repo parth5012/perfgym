@@ -12,8 +12,8 @@ export async function runCiCommand(): Promise<CiResult> {
   const config = loadConfig();
   const session = loadSession();
   const baseline = session?.baselineMetrics ?? {};
-  let invariantPassed = true;
-  let invariantOutput = "";
+  let invariantPassed: boolean;
+  let invariantOutput: string;
   try {
     const res = await Effect.runPromise(
       runInvariantGate({ command: config.invariants.command, timeoutMs: config.invariants.timeoutMs ?? 10000 }),

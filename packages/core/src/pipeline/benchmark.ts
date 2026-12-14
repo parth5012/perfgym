@@ -349,6 +349,7 @@ function readJsonMetricNumber(candidate: unknown): number | undefined {
   return undefined;
 }
 
+// eslint-disable-next-line no-control-regex
 const ANSI_REGEX = /\x1B\[[0-9;]*[a-zA-Z]/g;
 const THOUSANDS_SEPARATOR_REGEX = new RegExp("(?<=\\d),(?=\\d)", "g");
 const NUMBER_TOKEN_RE = /[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/g;
@@ -522,7 +523,8 @@ export function verifyFrozenHarness(harnessDir: string, cwd?: string): void {
         targetRealPath = realpathSync(file.fullPath);
       } catch (cause) {
         throw new Error(
-          `cannot resolve symlink "${file.relPath}" in "${harnessDir}": "${(cause as Error).message}"`
+          `cannot resolve symlink "${file.relPath}" in "${harnessDir}": "${(cause as Error).message}"`,
+          { cause },
         );
       }
       const rel = relative(canonicalHarnessDir, targetRealPath);
@@ -538,7 +540,8 @@ export function verifyFrozenHarness(harnessDir: string, cwd?: string): void {
       fileMode = statSync(file.fullPath).mode;
     } catch (cause) {
       throw new Error(
-        `cannot stat harness file "${file.relPath}" in "${harnessDir}": "${(cause as Error).message}"`
+        `cannot stat harness file "${file.relPath}" in "${harnessDir}": "${(cause as Error).message}"`,
+        { cause },
       );
     }
     if ((fileMode & 0o222) !== 0) {
@@ -720,7 +723,7 @@ export const runBenchmark = (
   let resolvedCwd: string | undefined;
   if (options.cwd !== undefined) {
     resolvedCwd = resolve(options.cwd);
-    let isDir = false;
+    let isDir: boolean;
     try {
       isDir = statSync(resolvedCwd).isDirectory();
     } catch {

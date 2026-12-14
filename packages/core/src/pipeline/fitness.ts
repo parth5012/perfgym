@@ -283,8 +283,7 @@ function sumPenalties(violations: readonly LintViolation[]): PenaltyResolution {
 // Pure total verdict
 // ============================================================================
 
-interface VerdictBase
-  extends Omit<FitnessVerdict, "minSignificanceDelta" | "normalizedWeights"> {}
+type VerdictBase = Omit<FitnessVerdict, "minSignificanceDelta" | "normalizedWeights">;
 
 /**
  * The pure mathematical fitness verdict. Branch order is fixed:

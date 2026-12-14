@@ -138,7 +138,7 @@ export const runCertification = (
     let resolvedCwd: string | undefined;
     if (options.cwd !== undefined) {
       resolvedCwd = resolve(options.cwd);
-      let isDir = false;
+      let isDir: boolean;
       try {
         isDir = statSync(resolvedCwd).isDirectory();
       } catch {

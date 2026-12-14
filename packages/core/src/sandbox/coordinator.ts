@@ -271,7 +271,7 @@ export class GitSandboxCoordinator {
           }
         } else {
           // Lock dir exists without metadata. Check modification time to avoid racing freshly created locks
-          let stat: fs.Stats | null = null;
+          let stat: fs.Stats | null;
           try {
             stat = fs.statSync(self.lockDir);
           } catch {
