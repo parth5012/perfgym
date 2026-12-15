@@ -133,13 +133,24 @@ export interface PerfGymConfig {
     timeoutMs?: number;
     retries?: 0 | 1 | 2;
   };
+  /**
+   * Preset composition chain (`extends: "perfgym:typescript-perf"` or ordered
+   * list of preset names). Omit to inherit the champion defaults for
+   * `target.language`; pass `[]` to start with zero inherited rules.
+   */
+  extends?: string | string[];
   rules?: Array<{
     id: string;
-    message: string;
-    severity: "error" | "warning";
-    penalty: number;
+    message?: string;
+    severity?: "error" | "warning";
+    severityFloor?: "error" | "warning";
+    severity_floor?: "error" | "warning";
+    penalty?: number;
     action?: "disqualify" | "penalize";
-    pattern: string;
+    pattern?: string;
+    language?: string;
+    enabled?: boolean;
+    inside?: string | string[];
   }>;
   metrics: Array<{
     name: string;

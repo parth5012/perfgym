@@ -3,21 +3,37 @@
  * AST Pattern Matching and Anti-Pattern Detection (ast-grep wrapper)
  */
 
-import type { LintViolation } from "../../core/src/index.js";
+export type RuleSeverity = "error" | "warning";
 
 export interface AstRule {
   id: string;
   message: string;
-  severity: "error" | "warning";
+  severity: RuleSeverity;
+  severityFloor?: RuleSeverity;
   penalty: number;
   pattern: string;
   action?: "disqualify" | "penalize";
   language?: string;
+  enabled?: boolean;
   /**
    * Optional AST kinds the match must be nested inside (ast-grep `inside`
    * relation). Lets a pattern like `fetch($$$)` fire anywhere in a loop body
    * without encoding brittle multi-statement block shapes.
    */
+  inside?: string | string[];
+}
+
+export interface RuleOverride {
+  id: string;
+  message?: string;
+  severity?: RuleSeverity;
+  severityFloor?: RuleSeverity;
+  severity_floor?: RuleSeverity;
+  penalty?: number;
+  pattern?: string;
+  action?: "disqualify" | "penalize";
+  language?: string;
+  enabled?: boolean;
   inside?: string | string[];
 }
 

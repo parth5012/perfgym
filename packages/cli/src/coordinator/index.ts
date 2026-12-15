@@ -21,6 +21,7 @@ import {
   type NegativeMemoryEntry,
   deserializeSessionState,
   serializeSessionState,
+  ConfigError,
   EvaluationPipeline,
   GitSandboxCoordinator,
   InMemorySandboxDriver,
@@ -36,7 +37,6 @@ import {
 import {
   AstLinterEngine,
   TypecheckGate,
-  DEFAULT_RULES,
   totalPenalty,
   parseAndMatch,
   type AstRule,
@@ -50,6 +50,7 @@ import {
   loadNegativeMemory,
   negativeMemoryFilePath,
   recordNegativeMemory,
+  resolveConfigRules,
 } from "../engine.js";
 import { liveSessionFor, reflectSessionLock } from "../live-session.js";
 import {
@@ -133,13 +134,17 @@ export class McpServerCoordinator {
     } else {
       try {
         this.config = loadConfig(this.rootDir);
-      } catch {
-        this.config = {
-          version: "1.0",
-          target: { name: "default", language: "typescript", files: ["src/**/*"] },
-          invariants: { command: "node -e 'process.exit(0)'" },
-          metrics: [{ name: "latency", command: "node -e 'process.exit(0)'", goal: "minimize", weight: 1 }],
-        };
+      } catch (err: unknown) {
+        if (err instanceof ConfigError && err.reason === "missing") {
+          this.config = {
+            version: "1.0",
+            target: { name: "default", language: "typescript", files: ["src/**/*"] },
+            invariants: { command: "node -e 'process.exit(0)'" },
+            metrics: [{ name: "latency", command: "node -e 'process.exit(0)'", goal: "minimize", weight: 1 }],
+          };
+        } else {
+          throw err;
+        }
       }
     }
 
@@ -149,7 +154,7 @@ export class McpServerCoordinator {
         backend: this.config.sandbox?.commandBackend ?? this.config.sandbox?.command_backend,
       });
     this.typecheckGate = new TypecheckGate(undefined, this.executor);
-    this.astLinter = new AstLinterEngine(this.config.rules ?? DEFAULT_RULES, this.rootDir, this.executor);
+    this.astLinter = new AstLinterEngine(resolveConfigRules(this.config), this.rootDir, this.executor);
     this.pipeline =
       options.pipeline ??
       new EvaluationPipeline(this.config, this.astLinter, this.typecheckGate, this.executor);
@@ -257,7 +262,7 @@ export class McpServerCoordinator {
       backend: newConfig.sandbox?.commandBackend ?? newConfig.sandbox?.command_backend,
     });
     this.typecheckGate = new TypecheckGate(undefined, this.executor);
-    this.astLinter = new AstLinterEngine(this.config.rules ?? DEFAULT_RULES, this.rootDir, this.executor);
+    this.astLinter = new AstLinterEngine(resolveConfigRules(this.config), this.rootDir, this.executor);
     this.pipeline = new EvaluationPipeline(this.config, this.astLinter, this.typecheckGate, this.executor);
   }
 
@@ -966,7 +971,7 @@ export class McpServerCoordinator {
       files = this.discoverTargetFiles(cwd);
     }
 
-    const rules = options.rules ?? this.config.rules ?? DEFAULT_RULES;
+    const rules = options.rules ?? resolveConfigRules(this.config);
     const violations: LintViolation[] = [];
     // R6: rule/parse failures must be visible — a broken rule silently
     // applying to nothing is not a clean scan (mirrors AstLinterEngine.scan).

@@ -39,7 +39,7 @@ import {
   ERR_CERTIFICATION_FAILURE,
   type CertificationResult,
 } from "../../../core/src/index.js";
-import { AstLinterEngine, DEFAULT_RULES, TypecheckGate } from "../../../linter/src/index.js";
+import { AstLinterEngine, TypecheckGate } from "../../../linter/src/index.js";
 import {
   loadConfig,
   loadSession,
@@ -49,6 +49,7 @@ import {
   loadNegativeMemory,
   recordNegativeMemory,
   negativeMemoryFilePath,
+  resolveConfigRules,
   type PerfGymState,
 } from "../engine.js";
 import { liveSessionFor, reflectSessionLock } from "../live-session.js";
@@ -429,7 +430,7 @@ export function runOptimizationLoop(
         // — the lock file stays the single authority; this is only a snapshot.
         live.beginRun(runId, targetBranch, serializeLock());
 
-        const linter = new AstLinterEngine(DEFAULT_RULES, sandboxDir, executor);
+        const linter = new AstLinterEngine(resolveConfigRules(config), sandboxDir, executor);
         const typechecker = new TypecheckGate(sandboxDir, executor);
         const pipeline = new EvaluationPipeline(config, linter, typechecker, executor);
 
