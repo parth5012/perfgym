@@ -27,7 +27,7 @@ rules:
     penalty: 50
     action: "penalize"
     pattern: "useEffect($$$ARGS)"
-    inside: ["if_statement", "for_in_statement", "for_statement", "while_statement"]
+    inside: ["if_statement", "for_in_statement", "for_statement", "while_statement", "do_statement"]
 
   - id: ts-empty-catch
     message: "Empty catch block swallows errors silently."

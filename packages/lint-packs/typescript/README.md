@@ -14,23 +14,33 @@ Copy-paste v0 lint pack for TypeScript and React projects: ast-grep rules, a Per
 
 ## Stable Rule IDs
 
-| Rule ID | Severity | Language | What it catches | Source pattern |
-|---------|----------|----------|-----------------|----------------|
-| `ts-single-owner` | `error` | TypeScript | `export let` / `export var` mutable module bindings | Vela `single-owner` |
-| `ts-env-read` | `warning` | TypeScript | Direct `process.env.*` outside `**/config/**` and `**/env/**` | Vela `env-read` |
-| `ts-hooks-in-callback` | `error` | Tsx | React `use*` hooks inside callbacks, `if`, or loops | Vela `hooks-in-callback` |
-| `ts-empty-catch` | `error` | TypeScript | Empty `catch` blocks swallowing errors | Vela `empty-catch` |
-| `ts-raw-fetch` | `warning` | TypeScript | Raw `fetch(...)` outside `**/api/**`, `**/client/**`, `**/transport/**` | Vela `raw-fetch` |
+Each `.yml` file defines a primary `.ts` rule ID (`ts-*`) and a `.tsx` sibling (`ts-*-tsx`):
+
+| Rule ID | Severity | Language | ast-grep CLI (`sgconfig.yml`) | PerfGym preset (`preset.yaml`) |
+|---------|----------|----------|-------------------------------|--------------------------------|
+| `ts-single-owner` | `error` | TS / TSX | `export let` / `export var` mutable bindings | `export let` mutable bindings |
+| `ts-env-read` | `warning` | TS / TSX | Direct `process.env.*` outside `**/config/**`, `**/env/**` | Global `process.env.*` (no path ignores in v0) |
+| `ts-hooks-in-callback` | `error` | TSX / TS | `use*` hooks inside callbacks (excluding `memo`/`forwardRef` components), `if`, or loops (`for`/`while`/`do`) | `useEffect(...)` inside `if` / loops |
+| `ts-empty-catch` | `error` | TS / TSX | Empty `catch` blocks (bound and optional) | `try { ... } catch (err) {}` |
+| `ts-raw-fetch` | `warning` | TS / TSX | Raw `fetch(...)` outside `**/api/**`, `**/client/**`, `**/transport/**` | Global `fetch(...)` (no path ignores in v0) |
 
 ## Copy-paste usage
 
-```bash
-# 1. Copy the pack files into your repo
-cp -r packages/lint-packs/typescript/sgconfig.yml packages/lint-packs/typescript/rules .
-cp packages/lint-packs/typescript/eslint.config.mjs .
-cp packages/lint-packs/typescript/.dependency-cruiser.cjs .
+Install the tools expected by this pack in your consumer repository (`ast-grep`, `eslint`, `@eslint/js`, `globals`, `typescript-eslint`, `dependency-cruiser`), and inspect existing config files before copying so you do not overwrite local settings:
 
-# 2. Run the three checks
+```bash
+# 1. Point PACK_DIR at your PerfGym checkout (or node_modules/perfgym/packages/lint-packs/typescript)
+PACK_DIR=/path/to/perfgym/packages/lint-packs/typescript
+
+# 2. Copy rules (use cp -i / merge manually if eslint.config.mjs or .dependency-cruiser.cjs already exists)
+cp -r "$PACK_DIR/sgconfig.yml" "$PACK_DIR/rules" .
+cp -i "$PACK_DIR/eslint.config.mjs" .
+cp -i "$PACK_DIR/.dependency-cruiser.cjs" .
+
+# 3. Optional: merge rules from "$PACK_DIR/preset.yaml" into your .perfgym.yaml `rules:`
+#    (built-in CLI `extends:` registers `perfgym:typescript-perf`; pass `preset.yaml` directly to `resolveRules({ presets })`).
+
+# 4. Run the three checks
 ast-grep scan -c sgconfig.yml src
 npx eslint src
 npx dependency-cruiser src --config .dependency-cruiser.cjs

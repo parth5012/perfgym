@@ -20,12 +20,12 @@ module.exports = {
     {
       name: "domain-no-infra-or-ui",
       severity: "error",
-      comment: "Domain modules must stay pure and not depend on infra, adapters, UI, or routes.",
+      comment: "Domain modules must stay pure and not depend on infra, adapters, UI, routes, features, or app.",
       from: {
         path: "(^|/)domain(/|$)|(^|/)core(/|$)",
       },
       to: {
-        path: "(^|/)infra(/|$)|(^|/)adapters(/|$)|(^|/)ui(/|$)|(^|/)routes(/|$)",
+        path: "(^|/)infra(/|$)|(^|/)adapters(/|$)|(^|/)ui(/|$)|(^|/)routes(/|$)|(^|/)features(/|$)|(^|/)app(/|$)",
       },
     },
     {
@@ -57,7 +57,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: {
-      path: ["node_modules", "dist", "build", "coverage"],
+      path: ["(^|/)(node_modules|dist|build|coverage)(/|$)"],
     },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {
