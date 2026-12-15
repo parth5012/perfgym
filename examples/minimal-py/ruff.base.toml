@@ -1,0 +1,26 @@
+# PerfGym Python Ruff Base Configuration (perfgym:python-lint)
+# Extend this file instead of forking:
+#   extend = "ruff.base.toml"
+
+target-version = "py311"
+line-length = 100
+
+[lint]
+# Vela core selection + security subset (S), complexity (C901), exception hygiene (TRY/EM),
+# and type-ignore/pygrep checks (PGH). Logging format rules (G001-G004) are explicitly excluded.
+select = [
+  "E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC",
+  "S102", "S104", "S105", "S106", "S107", "S110", "S112",
+  "S301", "S307", "S311", "S324", "S501", "S602", "S603", "S608",
+  "C901", "TRY", "EM", "PGH",
+]
+ignore = [
+  "E501",
+  "G001", "G002", "G003", "G004",
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
