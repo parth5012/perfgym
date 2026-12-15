@@ -1,0 +1,171 @@
+import { describe, it, expect } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+const repoRoot = path.resolve(import.meta.dirname, "..");
+const packDir = path.join(repoRoot, "packages/lint-packs/python");
+
+function resolveRuffRunner(): { cmd: string; prefix: string[] } | null {
+  const direct = spawnSync("ruff", ["--version"], { encoding: "utf8", timeout: 5000 });
+  if (direct.status === 0) return { cmd: "ruff", prefix: [] };
+  const uvx = spawnSync("uvx", ["ruff", "--version"], { encoding: "utf8", timeout: 10000 });
+  if (uvx.status === 0) return { cmd: "uvx", prefix: ["ruff"] };
+  return null;
+}
+
+describe("Python lint pack (perfgym:python-lint)", () => {
+  it("documents stable rule IDs, select-set rationale, and engine choice across manifest and README", () => {
+    const manifest = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8")) as {
+      id: string;
+      ruffConfig: string;
+      guardsModule: string;
+      guardsScript: string;
+      rules: Array<{ id: string }>;
+    };
+    const readme = readFileSync(path.join(packDir, "README.md"), "utf8");
+
+    expect(manifest.id).toBe("perfgym:python-lint");
+    expect(existsSync(path.join(packDir, manifest.ruffConfig))).toBe(true);
+    expect(existsSync(path.join(packDir, manifest.guardsScript))).toBe(true);
+    expect(existsSync(path.join(packDir, manifest.guardsModule, "__init__.py"))).toBe(true);
+
+    for (const rule of manifest.rules) {
+      expect(readme).toContain(rule.id);
+    }
+    expect(readme).toContain("G001");
+    expect(readme).toContain("Semgrep");
+    expect(readme).toContain("extend");
+  });
+
+  it("validates ruff.base.toml via Python tomllib and excludes G001-G004", () => {
+    const script = [
+      "import tomllib, json, pathlib",
+      `data = tomllib.loads(pathlib.Path(${JSON.stringify(path.join(packDir, "ruff.base.toml"))}).read_text())`,
+      "print(json.dumps(data))",
+    ].join("\n");
+    const parsed = JSON.parse(execFileSync("python3", ["-c", script], { encoding: "utf8" })) as {
+      lint: { select: string[]; ignore: string[] };
+    };
+    for (const code of ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "C901", "TRY", "EM", "PGH"]) {
+      expect(parsed.lint.select).toContain(code);
+    }
+    for (const gCode of ["G001", "G002", "G003", "G004"]) {
+      expect(parsed.lint.ignore).toContain(gCode);
+      expect(parsed.lint.select).not.toContain(gCode);
+    }
+  });
+
+  it("AST guard library passes good samples and catches commit-outside-owner, db-call-in-loop, env-access", () => {
+    const goodOut = execFileSync(
+      "python3",
+      [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "samples/good")],
+      { encoding: "utf8", timeout: 10000 },
+    );
+    expect(JSON.parse(goodOut)).toEqual([]);
+
+    const badRun = spawnSync(
+      "python3",
+      [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "samples/bad")],
+      { encoding: "utf8", timeout: 10000 },
+    );
+    expect(badRun.status).toBe(1);
+    const findings = JSON.parse(badRun.stdout) as Array<{ rule_id: string }>;
+    expect(new Set(findings.map((f) => f.rule_id))).toEqual(
+      new Set(["py-commit-outside-owner", "py-db-call-in-loop", "py-env-access"]),
+    );
+
+    const importOut = execFileSync(
+      "python3",
+      [
+        "-c",
+        [
+          "import json, perfgym_py_guards as g",
+          `hits = g.scan_paths([${JSON.stringify(path.join(packDir, "samples/bad"))}])`,
+          "print(json.dumps([h.rule_id for h in hits]))",
+        ].join("\n"),
+      ],
+      {
+        cwd: packDir,
+        env: { ...process.env, PYTHONPATH: packDir },
+        encoding: "utf8",
+        timeout: 10000,
+      },
+    );
+    expect(new Set(JSON.parse(importOut) as string[])).toEqual(
+      new Set(["py-commit-outside-owner", "py-db-call-in-loop", "py-env-access"]),
+    );
+  });
+
+  it("ruff check with ruff.base.toml passes good samples (zero G001-G004 noise) and flags bad samples", () => {
+    const runner = resolveRuffRunner();
+    if (!runner) return;
+
+    const ruffConfig = path.join(packDir, "ruff.base.toml");
+    const goodRun = spawnSync(
+      runner.cmd,
+      [...runner.prefix, "check", "--config", ruffConfig, path.join(packDir, "samples/good")],
+      { encoding: "utf8", timeout: 15000 },
+    );
+    expect(goodRun.status).toBe(0);
+
+    const badRun = spawnSync(
+      runner.cmd,
+      [
+        ...runner.prefix,
+        "check",
+        "--config",
+        ruffConfig,
+        "--output-format",
+        "json",
+        path.join(packDir, "samples/bad"),
+      ],
+      { encoding: "utf8", timeout: 15000 },
+    );
+    expect(badRun.status).toBe(1);
+    const diagnostics = JSON.parse(badRun.stdout) as Array<{ code: string }>;
+    const codes = new Set(diagnostics.map((d) => d.code));
+    expect(codes.has("S307")).toBe(true);
+    expect(codes.has("S110")).toBe(true);
+    expect(codes.has("F401")).toBe(true);
+    expect(codes.has("TRY003")).toBe(true);
+    expect(codes.has("EM101")).toBe(true);
+  });
+
+  it("handles loop iterators vs comprehensions, path segment boundaries, imported env aliases, and missing paths", () => {
+    const cases = {
+      batched_iter: ["for row in session.scalars(q):\n    pass\n", "app/service.py"],
+      list_comp: ["items = [session.get(i) for i in ids]\n", "app/service.py"],
+      user_session_commit: ["session.commit()\n", "routes/user_session.py"],
+      dotenv_env: ["import os\nx = os.getenv('K')\n", "services/dotenv.py"],
+      rel_config_dir: ["import os\nx = os.getenv('K')\n", "config/database.py"],
+      from_os_environ: ["from os import environ\nx = environ['K']\n", "app/routes.py"],
+    };
+    const pyScript = [
+      "import json, sys, perfgym_py_guards as g",
+      "cases = json.load(sys.stdin)",
+      "print(json.dumps({k: [v.rule_id for v in g.scan_source(src, fp)] for k, (src, fp) in cases.items()}))",
+    ].join("\n");
+    const out = JSON.parse(
+      execFileSync("python3", ["-c", pyScript], {
+        cwd: packDir,
+        env: { ...process.env, PYTHONPATH: packDir },
+        input: JSON.stringify(cases),
+        encoding: "utf8",
+      }),
+    ) as Record<string, string[]>;
+    expect(out.batched_iter).toEqual([]);
+    expect(out.list_comp).toEqual(["py-db-call-in-loop"]);
+    expect(out.user_session_commit).toEqual(["py-commit-outside-owner"]);
+    expect(out.dotenv_env).toEqual(["py-env-access"]);
+    expect(out.rel_config_dir).toEqual([]);
+    expect(out.from_os_environ).toEqual(["py-env-access"]);
+
+    const missing = spawnSync(
+      "python3",
+      [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "does_not_exist.py")],
+      { encoding: "utf8" },
+    );
+    expect(missing.status).toBe(2);
+  });
+});

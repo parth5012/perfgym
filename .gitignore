@@ -5,3 +5,7 @@ dist/
 .DS_Store
 .env
 .tmp/
+
+__pycache__/
+*.py[cod]
+
