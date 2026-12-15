@@ -1,0 +1,180 @@
+{
+  "version": "1.0",
+  "samples": 5,
+  "warmup": 1,
+  "ceilingRatio": 1.2,
+  "noiseFloorMs": 15,
+  "rules": {
+    "no-any-cast": {
+      "ruleId": "no-any-cast",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.59,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-await-in-loops": {
+      "ruleId": "no-await-in-loops",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.89,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-await-in-loops-let": {
+      "ruleId": "no-await-in-loops-let",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.86,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-dynamic-eval": {
+      "ruleId": "no-dynamic-eval",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.74,
+      "tp": 2,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-fetch-in-loop": {
+      "ruleId": "no-fetch-in-loop",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.94,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-function-constructor": {
+      "ruleId": "no-function-constructor",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.61,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-sync-methods": {
+      "ruleId": "no-sync-methods",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.64,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-ts-ignore": {
+      "ruleId": "no-ts-ignore",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.64,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-ts-nocheck": {
+      "ruleId": "no-ts-nocheck",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.58,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "no-unindexed-filter": {
+      "ruleId": "no-unindexed-filter",
+      "pack": "p1_ts",
+      "engine": "perfgym-linter",
+      "medianMs": 0.77,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "py-commit-outside-owner": {
+      "ruleId": "py-commit-outside-owner",
+      "pack": "p1_py",
+      "engine": "python-ast",
+      "medianMs": 2.31,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "py-db-call-in-loop": {
+      "ruleId": "py-db-call-in-loop",
+      "pack": "p1_py",
+      "engine": "python-ast",
+      "medianMs": 2.53,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "py-env-access": {
+      "ruleId": "py-env-access",
+      "pack": "p1_py",
+      "engine": "python-ast",
+      "medianMs": 2.05,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "ruff-base": {
+      "ruleId": "ruff-base",
+      "pack": "p1_py",
+      "engine": "ruff",
+      "medianMs": 35.41,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "ts-empty-catch": {
+      "ruleId": "ts-empty-catch",
+      "pack": "p1_ts",
+      "engine": "ast-grep",
+      "medianMs": 13.67,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "ts-env-read": {
+      "ruleId": "ts-env-read",
+      "pack": "p1_ts",
+      "engine": "ast-grep",
+      "medianMs": 13.86,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "ts-hooks-in-callback": {
+      "ruleId": "ts-hooks-in-callback",
+      "pack": "p1_ts",
+      "engine": "ast-grep",
+      "medianMs": 13.69,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "ts-raw-fetch": {
+      "ruleId": "ts-raw-fetch",
+      "pack": "p1_ts",
+      "engine": "ast-grep",
+      "medianMs": 14.75,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "ts-single-owner": {
+      "ruleId": "ts-single-owner",
+      "pack": "p1_ts",
+      "engine": "ast-grep",
+      "medianMs": 16.53,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    }
+  }
+}
