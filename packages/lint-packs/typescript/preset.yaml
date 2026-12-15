@@ -1,0 +1,44 @@
+version: "1.0"
+preset: "perfgym:typescript-lint"
+extends:
+  - "perfgym:typescript-perf"
+
+# Note: @perfgym/linter v0 supports pattern + inside rules.
+# Use sgconfig.yml + rules/*.yml with `ast-grep scan` for full structural rules
+# (optional catch bindings, typed bindings, and callback-nested hooks).
+rules:
+  - id: ts-single-owner
+    message: "Avoid exported mutable module bindings; keep state behind a single owner."
+    severity: "error"
+    penalty: 40
+    action: "penalize"
+    pattern: "export let $NAME = $INIT"
+
+  - id: ts-env-read
+    message: "Avoid direct process.env reads outside the config boundary."
+    severity: "warning"
+    penalty: 20
+    action: "penalize"
+    pattern: "process.env.$VAR"
+
+  - id: ts-hooks-in-callback
+    message: "Do not call React hooks inside conditions or loops."
+    severity: "error"
+    penalty: 50
+    action: "penalize"
+    pattern: "useEffect($$$ARGS)"
+    inside: ["if_statement", "for_in_statement", "for_statement", "while_statement"]
+
+  - id: ts-empty-catch
+    message: "Empty catch block swallows errors silently."
+    severity: "error"
+    penalty: 40
+    action: "penalize"
+    pattern: "try { $$$BODY } catch ($ERR) {}"
+
+  - id: ts-raw-fetch
+    message: "Avoid raw fetch() calls outside the transport/API client boundary."
+    severity: "warning"
+    penalty: 25
+    action: "penalize"
+    pattern: "fetch($$$ARGS)"

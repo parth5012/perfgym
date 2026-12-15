@@ -11,6 +11,7 @@ export default tseslint.config(
       ".tmp/**",
       "examples/**",
       "demo/**",
+      "packages/lint-packs/**",
     ],
   },
   js.configs.recommended,
@@ -19,6 +20,9 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         ...globals.node,
+      },
+      parserOptions: {
+        tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: {

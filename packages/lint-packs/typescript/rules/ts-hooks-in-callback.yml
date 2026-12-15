@@ -1,0 +1,47 @@
+id: ts-hooks-in-callback
+language: Tsx
+severity: error
+message: "Do not call React hooks inside callbacks, conditions, or loops."
+note: "Translated from Vela hooks-in-callback pattern. Call hooks unconditionally at the top level of a component or custom hook."
+rule:
+  pattern: "$HOOK($$$ARGS)"
+  regex: "^use[A-Z]"
+  inside:
+    any:
+      - kind: if_statement
+      - kind: for_in_statement
+      - kind: for_statement
+      - kind: while_statement
+      - kind: arrow_function
+        inside:
+          kind: arguments
+          stopBy: end
+      - kind: function_expression
+        inside:
+          kind: arguments
+          stopBy: end
+    stopBy: end
+---
+id: ts-hooks-in-callback-ts
+language: TypeScript
+severity: error
+message: "Do not call React hooks inside callbacks, conditions, or loops."
+note: "Translated from Vela hooks-in-callback pattern. Call hooks unconditionally at the top level of a component or custom hook."
+rule:
+  pattern: "$HOOK($$$ARGS)"
+  regex: "^use[A-Z]"
+  inside:
+    any:
+      - kind: if_statement
+      - kind: for_in_statement
+      - kind: for_statement
+      - kind: while_statement
+      - kind: arrow_function
+        inside:
+          kind: arguments
+          stopBy: end
+      - kind: function_expression
+        inside:
+          kind: arguments
+          stopBy: end
+    stopBy: end
