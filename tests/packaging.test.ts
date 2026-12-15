@@ -49,3 +49,7 @@ describe("Consumer packaging contract (Ticket #112)", () => {
     expect(existsSync(path.join(repoRoot, "scripts/smoke-pack.mjs"))).toBe(true);
   });
 });
+
+it("deliberate failure for #114 red-CI verification", () => {
+  expect(1).toBe(2);
+});
