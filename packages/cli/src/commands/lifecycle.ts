@@ -18,6 +18,7 @@
 
 import * as path from "node:path";
 import {
+  ConfigError,
   createFormatter,
   toDistributionJson,
   toCertificationJson,
@@ -66,8 +67,11 @@ export const resolveTargetGlobs = (root: string): string[] => {
     if (Array.isArray(files) && files.length > 0) {
       return [...files];
     }
-  } catch {
-    // Uninitialized project / unreadable config — fall through to the default.
+  } catch (err: unknown) {
+    if (!(err instanceof ConfigError && err.reason === "missing")) {
+      throw err;
+    }
+    // Uninitialized project without .perfgym.yaml — fall through to the default.
   }
   return [...FALLBACK_TARGET_GLOBS];
 };

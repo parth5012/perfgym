@@ -10,6 +10,7 @@ rules:
   - id: no-ts-ignore
     message: "TypeScript suppression comment detected (@ts-ignore); compiler sabotage is not allowed"
     severity: "error"
+    severity_floor: "error"
     penalty: 0
     action: "disqualify"
     pattern: "// @ts-ignore"
@@ -17,6 +18,7 @@ rules:
   - id: no-ts-nocheck
     message: "TypeScript suppression comment detected (@ts-nocheck); compiler sabotage is not allowed"
     severity: "error"
+    severity_floor: "error"
     penalty: 0
     action: "disqualify"
     pattern: "// @ts-nocheck"
@@ -24,6 +26,7 @@ rules:
   - id: no-any-cast
     message: "Explicit `any` cast detected; type weakening is not allowed"
     severity: "error"
+    severity_floor: "error"
     penalty: 0
     action: "disqualify"
     language: "typescript"
@@ -32,6 +35,7 @@ rules:
   - id: no-dynamic-eval
     message: "Dynamic eval and code generation forbidden"
     severity: "error"
+    severity_floor: "error"
     penalty: 0
     action: "disqualify"
     pattern: "eval($$$)"
@@ -39,6 +43,7 @@ rules:
   - id: no-function-constructor
     message: "Function constructor (code generation) forbidden"
     severity: "error"
+    severity_floor: "error"
     penalty: 0
     action: "disqualify"
     pattern: "new Function($$$)"

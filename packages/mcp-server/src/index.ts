@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { Effect } from "effect";
 import {
+  ConfigError,
   createFormatter,
   stripAnsi,
   type OutputFormat,
@@ -483,9 +484,12 @@ export class PerfGymMcpServer {
   private bestEffortConfig(): PerfGymConfig | undefined {
     try {
       return loadConfig(this.cwd);
-    } catch {
-      // The tools must stay usable before `perfgym init` — config is optional.
-      return undefined;
+    } catch (err: unknown) {
+      if (err instanceof ConfigError && err.reason === "missing") {
+        // The tools must stay usable before `perfgym init` — config is optional.
+        return undefined;
+      }
+      throw err;
     }
   }
 

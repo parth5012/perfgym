@@ -26,7 +26,13 @@ import {
   type SerializedSessionState,
   resolveCommandExecutor,
 } from "../../core/src/index.js";
-import { AstLinterEngine, DEFAULT_RULES, TypecheckGate } from "../../linter/src/index.js";
+import {
+  AstLinterEngine,
+  DEFAULT_PRESET,
+  resolveRules,
+  TypecheckGate,
+  type AstRule,
+} from "../../linter/src/index.js";
 import { liveSessionFor } from "./live-session.js";
 
 export interface PerfGymState {
@@ -123,6 +129,9 @@ export function generateStarterConfig(language: SupportedLanguage = "typescript"
       command: invariantCmd,
       timeoutMs: 15000,
     },
+    ...(language === "typescript" || language === "javascript"
+      ? { extends: [DEFAULT_PRESET] }
+      : {}),
     metrics: [
       {
         name: "latency",
@@ -412,7 +421,7 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
   const normalisedGc = normaliseGc(parsed);
   const normalisedCertification = normaliseCertification(parsed, configPath);
 
-  return {
+  const config: PerfGymConfig = {
     ...(parsed as unknown as PerfGymConfig),
     metrics: normalisedMetrics,
     agentBudget: normaliseAgentBudget(parsed),
@@ -430,6 +439,27 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
       ? { floorCoefficient: (parsed.floorCoefficient ?? parsed.floor_coefficient) as number }
       : {}),
   };
+
+  // Validate preset `extends` + `rules` composition eagerly at config load.
+  resolveConfigRules(config, configPath);
+
+  return config;
+}
+
+/**
+ * Resolve effective AST rules for a `PerfGymConfig` using preset composition
+ * (`extends` + `rules`, defaulting to champion defaults for `target.language`).
+ */
+export function resolveConfigRules(
+  config: PerfGymConfig,
+  configPath: string = CONFIG_FILE_NAME,
+): AstRule[] {
+  return resolveRules({
+    extends: config.extends,
+    rules: config.rules,
+    language: config.target?.language,
+    configPath,
+  });
 }
 
 // ============================================================================
@@ -874,7 +904,7 @@ export async function runStep(options: StepOptions = {}): Promise<StepResult> {
   const executor = resolveCommandExecutor({
     backend: config.sandbox?.commandBackend ?? config.sandbox?.command_backend,
   });
-  const linter = new AstLinterEngine(DEFAULT_RULES, cwd, executor);
+  const linter = new AstLinterEngine(resolveConfigRules(config), cwd, executor);
   const typechecker = new TypecheckGate(cwd, executor);
   const pipeline = new EvaluationPipeline(config, linter, typechecker, executor);
 
