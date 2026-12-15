@@ -1,0 +1,14 @@
+[floors]
+min_lint_score = 100
+
+[[steps]]
+name = "py-ruff"
+kind = "ruff"
+config = "ruff.base.toml"
+paths = ["src"]
+
+[[steps]]
+name = "py-ast-guards"
+kind = "python-ast"
+script = "ast_guards.py"
+paths = ["src"]

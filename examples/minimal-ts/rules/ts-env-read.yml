@@ -1,0 +1,21 @@
+id: ts-env-read
+language: TypeScript
+severity: warning
+message: "Avoid direct process.env reads outside the config boundary."
+note: "Translated from Vela env-read pattern. Centralize environment parsing in src/config/ or src/env/."
+ignores:
+  - "**/config/**"
+  - "**/env/**"
+rule:
+  pattern: "process.env.$VAR"
+---
+id: ts-env-read-tsx
+language: Tsx
+severity: warning
+message: "Avoid direct process.env reads outside the config boundary."
+note: "Translated from Vela env-read pattern. Centralize environment parsing in src/config/ or src/env/."
+ignores:
+  - "**/config/**"
+  - "**/env/**"
+rule:
+  pattern: "process.env.$VAR"
