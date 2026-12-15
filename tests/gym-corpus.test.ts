@@ -59,6 +59,7 @@ describe("Gym corpus fixtures & expected.json (#119)", () => {
     JSON.parse(readFileSync(path.join(corpusRoot, "rules", id, "expected.json"), "utf8")) as RuleExpectation,
   );
   const ruffRunner = resolveRuffRunner();
+  const astGrepAvailable = spawnSync("ast-grep", ["--version"], { encoding: "utf8", timeout: 5000 }).status === 0;
 
   it("covers every pack rule in manifest + defaults with good, bad, and edge fixtures", () => {
     const tsManifest = JSON.parse(
@@ -83,7 +84,7 @@ describe("Gym corpus fixtures & expected.json (#119)", () => {
     }
   });
 
-  it("verifies ast-grep TS pack rules with exact file+ruleId+line matching (FP=0 on good & decoy lines)", () => {
+  it.skipIf(!astGrepAvailable)("verifies ast-grep TS pack rules with exact file+ruleId+line matching (FP=0 on good & decoy lines)", () => {
     const astGrepRules = ruleSpecs.filter((s) => s.engine === "ast-grep");
     const goodFiles = Array.from(new Set(astGrepRules.flatMap((s) => s.good))).map((f) => path.join(corpusRoot, f));
     const goodOut = execFileSync("ast-grep", ["scan", "--config", tsPackConfig, "--json", ...goodFiles], {
