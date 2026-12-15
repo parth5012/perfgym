@@ -8,6 +8,12 @@
     "emitDeclarationOnly": true,
     "noEmit": false
   },
-  "include": ["packages/**/*.ts"],
-  "exclude": ["packages/**/*.test.ts", "packages/**/tests/**"]
+  "include": [
+    "packages/**/*.ts"
+  ],
+  "exclude": [
+    "packages/**/*.test.ts",
+    "packages/**/tests/**",
+    "packages/lint-packs/**"
+  ]
 }

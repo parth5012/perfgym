@@ -1,0 +1,48 @@
+{
+  "id": "perfgym:typescript-lint",
+  "version": "0.1.0",
+  "extends": ["perfgym:typescript-perf"],
+  "rules": [
+    {
+      "id": "ts-single-owner",
+      "severity": "error",
+      "language": "TypeScript",
+      "file": "rules/ts-single-owner.yml",
+      "description": "Disallow exported mutable bindings (export let / export var) outside a single owner."
+    },
+    {
+      "id": "ts-env-read",
+      "severity": "warning",
+      "language": "TypeScript",
+      "file": "rules/ts-env-read.yml",
+      "description": "Disallow direct process.env reads outside config/env modules."
+    },
+    {
+      "id": "ts-hooks-in-callback",
+      "severity": "error",
+      "language": "Tsx",
+      "file": "rules/ts-hooks-in-callback.yml",
+      "description": "Disallow calling React hooks inside callbacks, conditions, or loops."
+    },
+    {
+      "id": "ts-empty-catch",
+      "severity": "error",
+      "language": "TypeScript",
+      "file": "rules/ts-empty-catch.yml",
+      "description": "Disallow empty catch blocks that swallow errors silently."
+    },
+    {
+      "id": "ts-raw-fetch",
+      "severity": "warning",
+      "language": "TypeScript",
+      "file": "rules/ts-raw-fetch.yml",
+      "description": "Disallow raw fetch() calls outside api/client/transport boundaries."
+    }
+  ],
+  "templates": {
+    "astGrepConfig": "sgconfig.yml",
+    "presetYaml": "preset.yaml",
+    "eslintFlatConfig": "eslint.config.mjs",
+    "dependencyCruiser": ".dependency-cruiser.cjs"
+  }
+}
