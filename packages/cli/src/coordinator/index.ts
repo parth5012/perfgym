@@ -73,7 +73,35 @@ import {
   inspectLockState,
 } from "./handlers.js";
 
+import {
+  handleRulesAdd as handleRulesAddImpl,
+  handleRulesList as handleRulesListImpl,
+  handleRulesPromote as handleRulesPromoteImpl,
+  handleRulesRemove as handleRulesRemoveImpl,
+  handleRulesSearch as handleRulesSearchImpl,
+  handleRulesShow as handleRulesShowImpl,
+  handleRulesTest as handleRulesTestImpl,
+  handleRulesTrial as handleRulesTrialImpl,
+  type RulesAddOptions,
+  type RulesAddOutcome,
+  type RulesListOptions,
+  type RulesListOutcome,
+  type RulesPromoteOptions,
+  type RulesPromoteOutcome,
+  type RulesRemoveOptions,
+  type RulesRemoveOutcome,
+  type RulesSearchOptions,
+  type RulesSearchOutcome,
+  type RulesShowOptions,
+  type RulesShowOutcome,
+  type RulesTestOptions,
+  type RulesTestOutcome,
+  type RulesTrialOptions,
+  type RulesTrialOutcome,
+} from "./rules.js";
+
 export * from "./handlers.js";
+export * from "./rules.js";
 export type { StepEvaluation, InvariantResult } from "../../../core/src/index.js";
 
 export interface McpServerCoordinatorOptions {
@@ -1025,6 +1053,7 @@ export class McpServerCoordinator {
               severity: rule.severity,
               penalty: rule.penalty,
               action: rule.action,
+              ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
             });
           }
         }
@@ -1364,5 +1393,40 @@ export class McpServerCoordinator {
         liveSessionFor(this.rootDir).setLock(this.serializeLock());
       }
     }
+  }
+
+  public handleRulesList(options: RulesListOptions = {}): RulesListOutcome {
+    return handleRulesListImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesSearch(options: RulesSearchOptions = {}): RulesSearchOutcome {
+    return handleRulesSearchImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesShow(options: RulesShowOptions): RulesShowOutcome {
+    return handleRulesShowImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
+    return handleRulesAddImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesTest(options: RulesTestOptions): RulesTestOutcome {
+    return handleRulesTestImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesTrial(options: RulesTrialOptions): Promise<RulesTrialOutcome> {
+    return handleRulesTrialImpl(
+      { ...options, cwd: options.cwd ?? this.rootDir },
+      (lintOpts) => this.handleLint(lintOpts),
+    );
+  }
+
+  public handleRulesPromote(options: RulesPromoteOptions): RulesPromoteOutcome {
+    return handleRulesPromoteImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesRemove(options: RulesRemoveOptions): RulesRemoveOutcome {
+    return handleRulesRemoveImpl({ ...options, cwd: options.cwd ?? this.rootDir });
   }
 }

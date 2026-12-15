@@ -104,6 +104,7 @@ export class AstLinterEngine {
             severity: rule.severity,
             penalty: rule.penalty,
             action: rule.action,
+            ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
           });
         }
       }
