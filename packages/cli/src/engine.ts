@@ -421,8 +421,20 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
   const normalisedGc = normaliseGc(parsed);
   const normalisedCertification = normaliseCertification(parsed, configPath);
 
+  const rawInvariants = asRecord(parsed.invariants) ?? {};
+  const invTimeout =
+    typeof rawInvariants.timeoutMs === "number" && Number.isFinite(rawInvariants.timeoutMs)
+      ? rawInvariants.timeoutMs
+      : typeof rawInvariants.timeout_ms === "number" && Number.isFinite(rawInvariants.timeout_ms)
+        ? rawInvariants.timeout_ms
+        : undefined;
+
   const config: PerfGymConfig = {
     ...(parsed as unknown as PerfGymConfig),
+    invariants: {
+      ...(parsed.invariants as PerfGymConfig["invariants"]),
+      ...(invTimeout !== undefined ? { timeoutMs: invTimeout } : {}),
+    },
     metrics: normalisedMetrics,
     agentBudget: normaliseAgentBudget(parsed),
     sandbox: normalisedSandbox,

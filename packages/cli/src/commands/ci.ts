@@ -46,6 +46,9 @@ export async function runCiCommand(): Promise<CiResult> {
           runBenchmark({
             command: metric.command,
             samples: 5,
+            ...(config.benchmark?.warmupIterations !== undefined
+              ? { warmup: config.benchmark.warmupIterations }
+              : {}),
             unit: metric.unit ?? "count",
             ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
             ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
