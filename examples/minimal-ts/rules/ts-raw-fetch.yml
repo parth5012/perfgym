@@ -1,0 +1,23 @@
+id: ts-raw-fetch
+language: TypeScript
+severity: warning
+message: "Avoid raw fetch() calls outside the transport/API client boundary."
+note: "Translated from Vela raw-fetch pattern. Route HTTP calls through a typed client wrapper with timeouts and error handling."
+ignores:
+  - "**/api/**"
+  - "**/client/**"
+  - "**/transport/**"
+rule:
+  pattern: "fetch($$$ARGS)"
+---
+id: ts-raw-fetch-tsx
+language: Tsx
+severity: warning
+message: "Avoid raw fetch() calls outside the transport/API client boundary."
+note: "Translated from Vela raw-fetch pattern. Route HTTP calls through a typed client wrapper with timeouts and error handling."
+ignores:
+  - "**/api/**"
+  - "**/client/**"
+  - "**/transport/**"
+rule:
+  pattern: "fetch($$$ARGS)"

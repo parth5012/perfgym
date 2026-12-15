@@ -1,0 +1,20 @@
+[floors]
+min_lint_score = 100
+
+[[steps]]
+name = "frontend-ast-grep"
+kind = "ast-grep"
+config = "sgconfig.yml"
+paths = ["frontend/src"]
+
+[[steps]]
+name = "backend-ruff"
+kind = "ruff"
+config = "ruff.base.toml"
+paths = ["backend/src"]
+
+[[steps]]
+name = "backend-ast-guards"
+kind = "python-ast"
+script = "ast_guards.py"
+paths = ["backend/src"]

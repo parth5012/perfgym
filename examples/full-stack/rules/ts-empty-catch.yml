@@ -1,0 +1,21 @@
+id: ts-empty-catch
+language: TypeScript
+severity: error
+message: "Empty catch block swallows errors silently."
+note: "Translated from Vela empty-catch pattern. Log, handle, or rethrow the error instead of an empty catch body."
+rule:
+  kind: catch_clause
+  has:
+    kind: statement_block
+    regex: "^\\{\\s*\\}$"
+---
+id: ts-empty-catch-tsx
+language: Tsx
+severity: error
+message: "Empty catch block swallows errors silently."
+note: "Translated from Vela empty-catch pattern. Log, handle, or rethrow the error instead of an empty catch body."
+rule:
+  kind: catch_clause
+  has:
+    kind: statement_block
+    regex: "^\\{\\s*\\}$"
