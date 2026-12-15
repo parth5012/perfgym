@@ -122,6 +122,26 @@ export class ConfigError extends Data.TaggedError("ConfigError")<{
   readonly message: string;
 }> {}
 
+export const ERR_RULE_EXISTS = "ERR_RULE_EXISTS";
+
+/** A rule with this id already exists in config or presets. */
+export class RuleExistsError extends Data.TaggedError("RuleExistsError")<{
+  readonly code: typeof ERR_RULE_EXISTS;
+  readonly ruleId: string;
+  readonly hint: string;
+  readonly message: string;
+}> {}
+
+export const ERR_RULE_VALIDATION = "ERR_RULE_VALIDATION";
+
+/** Rule arguments, pattern syntax, or state transition are invalid. */
+export class RuleValidationError extends Data.TaggedError("RuleValidationError")<{
+  readonly code: typeof ERR_RULE_VALIDATION;
+  readonly field?: string;
+  readonly hint: string;
+  readonly message: string;
+}> {}
+
 /**
  * ============================================================================
  * Pipeline, Invariants & Benchmarking Errors
@@ -331,4 +351,6 @@ export type PerfGymDomainError =
   | LlmDriverError
   | LlmParseError
   | BudgetExceededError
-  | SessionFlushError;
+  | SessionFlushError
+  | RuleExistsError
+  | RuleValidationError;

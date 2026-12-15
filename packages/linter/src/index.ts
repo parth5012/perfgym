@@ -4,6 +4,7 @@
  */
 
 export type RuleSeverity = "error" | "warning";
+export type RuleTier = "pattern" | "structural" | "type-aware";
 
 export interface AstRule {
   id: string;
@@ -21,6 +22,9 @@ export interface AstRule {
    * without encoding brittle multi-statement block shapes.
    */
   inside?: string | string[];
+  fix?: string;
+  tier?: RuleTier;
+  provisional?: boolean;
 }
 
 export interface RuleOverride {
@@ -35,6 +39,9 @@ export interface RuleOverride {
   language?: string;
   enabled?: boolean;
   inside?: string | string[];
+  fix?: string;
+  tier?: RuleTier;
+  provisional?: boolean;
 }
 
 export { AstLinterEngine } from "./engine.js";

@@ -1,0 +1,142 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { tmpdir } from "node:os";
+import { PerfGymMcpServer } from "../src/index.js";
+
+describe("PerfGym MCP perfgym_rules_* tools (#136)", () => {
+  let workDir: string;
+  let server: PerfGymMcpServer;
+
+  async function callTool(name: string, args: Record<string, unknown>) {
+    const res = await server.handleJsonRpcRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    return res.result as { content: Array<{ text: string }>; isError?: boolean };
+  }
+
+  beforeEach(() => {
+    workDir = fs.mkdtempSync(path.join(tmpdir(), "perfgym-mcp-rules-"));
+    fs.mkdirSync(path.join(workDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(workDir, ".perfgym.yaml"),
+      [
+        "# Keep MCP comment",
+        'version: "1.0"',
+        "target:",
+        '  name: "mcp-rules"',
+        '  language: "typescript"',
+        '  files: ["src/**/*.ts"]',
+        "invariants:",
+        '  command: "node -e \'process.exit(0)\'"',
+        "metrics:",
+        '  - name: "latency"',
+        '    command: "node -e \'console.log(1)\'"',
+        '    goal: "minimize"',
+        "    weight: 1",
+        "rules: []",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(workDir, "src", "app.ts"),
+      "export function run(): void {\n  badSyncApi('x');\n}\nfunction badSyncApi(_x: string): void {}\n",
+      "utf8",
+    );
+    server = new PerfGymMcpServer({ cwd: workDir });
+  });
+
+  afterEach(() => {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it("supports list/search/show and dryRun:true default before dryRun:false write, test, trial, promote, duplicate check, and remove", async () => {
+    const listRes = await callTool("perfgym_rules_list", {});
+    expect(listRes.isError).not.toBe(true);
+    expect(JSON.parse(listRes.content[0]!.text).rules.length).toBeGreaterThan(0);
+
+    const searchRes = await callTool("perfgym_rules_search", {
+      query: "eval",
+      exampleCode: "eval('1');",
+    });
+    expect(searchRes.isError).not.toBe(true);
+    const searchDoc = JSON.parse(searchRes.content[0]!.text) as {
+      matches: Array<{ id: string; matchesExample: boolean }>;
+    };
+    expect(searchDoc.matches.some((m) => m.id === "no-dynamic-eval" && m.matchesExample)).toBe(true);
+
+    // dryRun omitted defaults to true -> preview only, writes nothing
+    const previewRes = await callTool("perfgym_rules_add", {
+      id: "no-bad-sync-api",
+      pattern: "badSyncApi($$$)",
+      message: "Avoid badSyncApi",
+      fix: "Use goodAsyncApi",
+      bad: "badSyncApi('x');",
+      good: "goodAsyncApi('x');",
+    });
+    expect(previewRes.isError).not.toBe(true);
+    const previewDoc = JSON.parse(previewRes.content[0]!.text) as { status: string; dryRun: boolean };
+    expect(previewDoc.status).toBe("preview");
+    expect(previewDoc.dryRun).toBe(true);
+    expect(fs.existsSync(path.join(workDir, ".perfgym-rules", "no-bad-sync-api"))).toBe(false);
+
+    // explicit dryRun: false writes fixtures + .perfgym.yaml preserving comments
+    const addRes = await callTool("perfgym_rules_add", {
+      id: "no-bad-sync-api",
+      pattern: "badSyncApi($$$)",
+      message: "Avoid badSyncApi",
+      fix: "Use goodAsyncApi",
+      bad: "badSyncApi('x');",
+      good: "goodAsyncApi('x');",
+      dryRun: false,
+    });
+    expect(addRes.isError).not.toBe(true);
+    const addDoc = JSON.parse(addRes.content[0]!.text) as { status: string; undoCommand: string };
+    expect(addDoc.status).toBe("created");
+    expect(addDoc.undoCommand).toBe("perfgym rules remove no-bad-sync-api --yes");
+    expect(fs.readFileSync(path.join(workDir, ".perfgym.yaml"), "utf8")).toContain("# Keep MCP comment");
+
+    const showRes = await callTool("perfgym_rules_show", { id: "no-bad-sync-api" });
+    expect(JSON.parse(showRes.content[0]!.text).rule.fix).toBe("Use goodAsyncApi");
+
+    const testRes = await callTool("perfgym_rules_test", { id: "no-bad-sync-api" });
+    expect(JSON.parse(testRes.content[0]!.text).passed).toBe(true);
+
+    const trialRes = await callTool("perfgym_rules_trial", { id: "no-bad-sync-api" });
+    const trialDoc = JSON.parse(trialRes.content[0]!.text) as {
+      withoutCount: number;
+      withCount: number;
+      newViolations: Array<{ ruleId: string }>;
+    };
+    expect(trialDoc.withoutCount).toBe(0);
+    expect(trialDoc.withCount).toBe(1);
+    expect(trialDoc.newViolations[0]?.ruleId).toBe("no-bad-sync-api");
+
+    const promoteRes = await callTool("perfgym_rules_promote", {
+      id: "no-bad-sync-api",
+      to: "error",
+    });
+    expect(JSON.parse(promoteRes.content[0]!.text).newSeverity).toBe("error");
+
+    const dupRes = await callTool("perfgym_rules_add", {
+      id: "no-bad-sync-api",
+      pattern: "badSyncApi($$$)",
+      message: "Dup",
+      bad: "badSyncApi('x');",
+      dryRun: false,
+    });
+    expect(dupRes.isError).toBe(true);
+    expect(JSON.parse(dupRes.content[0]!.text).error.kind).toBe("RuleExistsError");
+
+    const removeRes = await callTool("perfgym_rules_remove", {
+      id: "no-bad-sync-api",
+      yes: true,
+    });
+    expect(JSON.parse(removeRes.content[0]!.text).status).toBe("removed");
+    expect(fs.existsSync(path.join(workDir, ".perfgym-rules", "no-bad-sync-api"))).toBe(false);
+  });
+});
