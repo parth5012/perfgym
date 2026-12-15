@@ -49,7 +49,9 @@
     "demo:pipeline": "tsx scripts/demo-pipeline-gradient.ts",
     "demo:sandbox": "node demo/server.mjs",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "gym": "tsx scripts/gym-runner.ts",
+    "gym:promote": "tsx scripts/gym-runner.ts --promote"
   },
   "keywords": [
     "performance",
