@@ -201,4 +201,13 @@
 * **Problem**: Measuring a static `dist/cli.js` works on CI (which ran `pnpm build` in the root checkout) but fails inside candidate optimization worktrees where `gitignored` `dist/` does not exist, and snake_case YAML `invariants.timeout_ms` was silently dropped if `loadConfig()` only checked camelCase `timeoutMs`.
 * **Solution**: Build the candidate bundle from the worktree source into an isolated temp `outDir` before measuring byte size, normalize `invariants.timeout_ms` -> `timeoutMs` in `loadConfig()`, and forward `benchmark.warmupIterations` in `runCiCommand()`.
 
+### 47. Vite `build()` Merges Repo `vite.config.ts` Unless `configFile: false`
+* **Problem**: Calling Vite's `build({ build: { outDir, lib: { entry: { cli } } } })` without `configFile: false` deep-merges the repo's `vite.config.ts` (`entry` expands back to all 6 entries, splitting shared chunks out of `cli.js`) and executes `copyLinterDefaultsPlugin` which rewrites `dist/defaults` on every metric sample.
+* **Solution**: Pass `configFile: false`, an explicit `external` dependency list, and sum `*.js` outputs inside the temp `outDir` so benchmark sampling stays completely hermetic.
+
+### 48. CLI Synchronous Subcommands Must Share the `fail()` Boundary With Async Ones
+* **Problem**: Propagating `ConfigError("invalid")` out of `component` / `watch` helpers caused uncaught exceptions/raw stack traces and exit code `1` because `packages/cli/src/index.ts` wrapped async actions in `try/catch -> fail(formatter, options, error)` but called synchronous `runComponentCommand` and `runWatchCommand` unguarded; meanwhile `parseYaml` syntax errors bypassed `ConfigError` wrapping.
+* **Solution**: Wrap `parseYaml` errors in `ConfigError({ reason: "invalid" })` at the `loadConfig` choke point and route both synchronous (`runFormattedSync`) and async CLI actions through `fail(formatter, options, error)`.
+
+
 
