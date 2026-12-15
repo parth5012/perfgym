@@ -387,7 +387,18 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
     });
   }
   const content = fs.readFileSync(configPath, "utf8");
-  const parsed = asRecord(parseYaml(content) as unknown);
+  let rawYaml: unknown;
+  try {
+    rawYaml = parseYaml(content);
+  } catch (err) {
+    throw new ConfigError({
+      code: ERR_CONFIG,
+      configPath,
+      reason: "invalid",
+      message: `Invalid YAML in ${configPath}: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+  const parsed = asRecord(rawYaml);
   if (parsed === null || !parsed.target || !parsed.invariants || !parsed.metrics) {
     throw new ConfigError({
       code: ERR_CONFIG,

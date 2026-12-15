@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
@@ -566,5 +567,29 @@ metrics:
     } finally {
       process.chdir(prevCwd);
     }
+
+    const repoRoot = path.resolve(__dirname, "..");
+    const tsxBin = path.join(repoRoot, "node_modules/.bin/tsx");
+    const cliEntry = path.join(repoRoot, "packages/cli/src/index.ts");
+    for (const cmd of ["component", "watch"]) {
+      const proc = spawnSync(tsxBin, [cliEntry, cmd, "--format", "json"], {
+        cwd: tempDir,
+        encoding: "utf8",
+      });
+      expect(proc.status).toBe(2);
+      const parsed = JSON.parse(proc.stdout) as { error: { kind: string; message: string } };
+      expect(parsed.error.kind).toBe("ConfigError");
+      expect(parsed.error.message).toContain("perfgym:typo");
+    }
+
+    fs.writeFileSync(path.join(tempDir, ".perfgym.yaml"), "version: [unclosed", "utf8");
+    const yamlProc = spawnSync(tsxBin, [cliEntry, "component", "--format", "json"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    });
+    expect(yamlProc.status).toBe(2);
+    const yamlErr = JSON.parse(yamlProc.stdout) as { error: { kind: string; message: string } };
+    expect(yamlErr.error.kind).toBe("ConfigError");
+    expect(yamlErr.error.message).toContain("Invalid YAML");
   });
 });

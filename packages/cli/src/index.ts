@@ -778,20 +778,38 @@ program
       return;
     }
     applyColorPolicy(formatter, options);
-    const res = runComponentCommand({ metricsPath: options.metrics });
-    if (!res.passed) process.exitCode = 1;
-    if (formatter.format === "json") {
-      write(JSON.stringify({ markdown: res.markdown, passed: res.passed, penalty: res.penalty }, null, 2));
-    } else {
-      write(render(formatter, res.markdown, options));
+    try {
+      const res = runComponentCommand({ metricsPath: options.metrics });
+      if (!res.passed) process.exitCode = 1;
+      if (formatter.format === "json") {
+        write(JSON.stringify({ markdown: res.markdown, passed: res.passed, penalty: res.penalty }, null, 2));
+      } else {
+        write(render(formatter, res.markdown, options));
+      }
+    } catch (error: unknown) {
+      fail(formatter, options, error);
     }
   });
 
 program
   .command("watch")
   .description("Watch target files and re-run invariants on change (no commits)")
-  .action(() => {
-    runWatchCommand();
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action((options: OutputOptions) => {
+    let formatter: OutputFormatter;
+    try {
+      formatter = resolveFormatter(options);
+    } catch (error: unknown) {
+      fail(resolveFormatter({}), options, error);
+      return;
+    }
+    applyColorPolicy(formatter, options);
+    try {
+      runWatchCommand();
+    } catch (error: unknown) {
+      fail(formatter, options, error);
+    }
   });
 
 program
