@@ -1,0 +1,8 @@
+[floors]
+min_lint_score = 100
+
+[[steps]]
+name = "ts-ast-grep"
+kind = "ast-grep"
+config = "sgconfig.yml"
+paths = ["src"]

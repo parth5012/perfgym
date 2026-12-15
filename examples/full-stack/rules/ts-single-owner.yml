@@ -1,0 +1,27 @@
+id: ts-single-owner
+language: TypeScript
+severity: error
+message: "Avoid exported mutable module bindings; keep state behind a single owner."
+note: "Translated from Vela single-owner pattern. Use const exports or encapsulate mutable state inside a class/factory."
+rule:
+  any:
+    - pattern: "export let $NAME = $INIT"
+    - pattern: "export var $NAME = $INIT"
+    - pattern: "export let $NAME: $TYPE = $INIT"
+    - pattern: "export var $NAME: $TYPE = $INIT"
+    - pattern: "export let $NAME"
+    - pattern: "export var $NAME"
+---
+id: ts-single-owner-tsx
+language: Tsx
+severity: error
+message: "Avoid exported mutable module bindings; keep state behind a single owner."
+note: "Translated from Vela single-owner pattern. Use const exports or encapsulate mutable state inside a class/factory."
+rule:
+  any:
+    - pattern: "export let $NAME = $INIT"
+    - pattern: "export var $NAME = $INIT"
+    - pattern: "export let $NAME: $TYPE = $INIT"
+    - pattern: "export var $NAME: $TYPE = $INIT"
+    - pattern: "export let $NAME"
+    - pattern: "export var $NAME"
