@@ -11,7 +11,13 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 const packDir = path.join(repoRoot, "packages/lint-packs/typescript");
 const require = createRequire(import.meta.url);
 
+function hasAstGrep(): boolean {
+  const res = spawnSync("ast-grep", ["--version"], { encoding: "utf8", timeout: 5000 });
+  return res.status === 0;
+}
+
 describe("TS lint pack (perfgym:typescript-lint)", () => {
+  const astGrepAvailable = hasAstGrep();
   it("keeps manifest, rule YAMLs, preset YAML, and README rule IDs in sync", () => {
     const manifest = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8")) as {
       id: string;
@@ -60,7 +66,7 @@ describe("TS lint pack (perfgym:typescript-lint)", () => {
     expect(ids).toContain("ts-raw-fetch");
   });
 
-  it("ast-grep scan passes clean on good samples and catches all 5 rule IDs on bad samples", () => {
+  it.skipIf(!astGrepAvailable)("ast-grep scan passes clean on good samples and catches all 5 rule IDs on bad samples", () => {
     const sgConfig = path.join(packDir, "sgconfig.yml");
     const goodOut = execFileSync(
       "ast-grep",
