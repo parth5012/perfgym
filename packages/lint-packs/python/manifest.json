@@ -1,0 +1,27 @@
+{
+  "id": "perfgym:python-lint",
+  "version": "0.1.0",
+  "ruffConfig": "ruff.base.toml",
+  "guardsModule": "perfgym_py_guards",
+  "guardsScript": "ast_guards.py",
+  "rules": [
+    {
+      "id": "py-commit-outside-owner",
+      "severity": "error",
+      "engine": "python-ast",
+      "description": "Disallow session/db commit() outside session owner modules (e.g. db/session.py)."
+    },
+    {
+      "id": "py-db-call-in-loop",
+      "severity": "error",
+      "engine": "python-ast",
+      "description": "Disallow DB/session/repository calls inside for/async-for/while loops."
+    },
+    {
+      "id": "py-env-access",
+      "severity": "warning",
+      "engine": "python-ast",
+      "description": "Disallow direct os.environ / os.getenv reads outside config/settings modules."
+    }
+  ]
+}
