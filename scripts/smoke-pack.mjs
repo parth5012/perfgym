@@ -43,7 +43,7 @@ function runBinSync(cmd, args, options = {}) {
     return execFileSync(cmd, args, options);
   }
   const commandLine = [cmd, ...args].map(quoteCmdArg).join(" ");
-  return execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", commandLine], {
+  return execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${commandLine}"`], {
     ...options,
     windowsVerbatimArguments: true,
   });

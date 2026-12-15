@@ -25,9 +25,9 @@ benchmark:
   timer_stamps: "disabled"
 
 metrics:
-  - name: "cli_bundle_bytes"
+  - name: "cli_compiled_bytes"
     command: >-
-      node --input-type=module -e 'import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"; import { builtinModules } from "node:module"; import { tmpdir } from "node:os"; import path from "node:path"; import { build } from "vite"; const pkg = JSON.parse(readFileSync("package.json", "utf8")); const external = [...builtinModules, ...builtinModules.map((m) => `node:${m}`), ...Object.keys(pkg.dependencies ?? {})]; const outDir = mkdtempSync(path.join(tmpdir(), "pg-bundle-")); try { await build({ configFile: false, logLevel: "silent", build: { outDir, emptyOutDir: true, target: "node20", ssr: true, lib: { entry: { cli: path.resolve("packages/cli/src/index.ts") }, formats: ["es"] }, rollupOptions: { external } } }); const total = readdirSync(outDir).filter((f) => f.endsWith(".js")).reduce((sum, f) => sum + statSync(path.join(outDir, f)).size, 0); console.log(total); } finally { rmSync(outDir, { recursive: true, force: true }); }'
+      node --input-type=module -e 'import ts from "typescript"; let bytes = 0; const opts = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, types: [] }; const host = ts.createCompilerHost(opts); host.writeFile = (_f, text) => { bytes += Buffer.byteLength(text, "utf8"); }; ts.createProgram(["packages/cli/src/index.ts"], opts, host).emit(); console.log(bytes);'
     goal: "minimize"
     weight: 1
     unit: "bytes"

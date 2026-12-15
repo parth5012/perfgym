@@ -1,4 +1,4 @@
-import { watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { loadConfig } from "../engine.js";
 import { ConfigError, matchesGlob } from "../../../core/src/index.js";
 import { exec } from "node:child_process";
@@ -49,16 +49,26 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
   };
 
   const roots = new Set(files.map((f: string) => (f.includes("/") ? f.split("/")[0] : ".")));
-  for (const root of roots) {
-    const w = watch(root, { recursive: true }, (_event, filename) => {
-      if (!filename) return;
-      const rel = filename.toString().replace(/\\/g, "/");
-      const fullPath = root === "." ? rel : `${root}/${rel}`;
-      if (!files.some((f: string) => matchesGlob(f, fullPath))) return;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void runInvariants(), 200);
-    });
-    watchers.push(w);
+  try {
+    for (const root of roots) {
+      if (!existsSync(root)) {
+        throw new Error(`ENOENT: watch root does not exist: ${root}`);
+      }
+      const w = watch(root, { recursive: true }, (_event, filename) => {
+        if (!filename) return;
+        const rel = filename.toString().replace(/\\/g, "/");
+        const fullPath = root === "." ? rel : `${root}/${rel}`;
+        if (!files.some((f: string) => matchesGlob(f, fullPath))) return;
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => void runInvariants(), 200);
+      });
+      watchers.push(w);
+    }
+  } catch (err) {
+    for (const w of watchers) {
+      w.close();
+    }
+    throw err;
   }
   return { stop: () => { if (debounceTimer) clearTimeout(debounceTimer); watchers.forEach((w) => w.close()); } };
 }

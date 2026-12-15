@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { Effect } from "effect";
 import { verifyChecksum } from "../bench/blackhole.js";
 import { BenchmarkExecutionError } from "../errors.js";
@@ -760,16 +760,31 @@ export const runBenchmark = (
     );
   }
 
+  const findNearestNodeModules = (startDir: string): string | undefined => {
+    let dir = startDir;
+    while (true) {
+      const candidate = resolve(dir, "node_modules");
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) {
+        return undefined;
+      }
+      dir = parent;
+    }
+  };
+
   const executor = options.executor ?? resolveCommandExecutor();
   const cwd = resolvedCwd ?? process.cwd();
-  const nodeModulesPath = resolve(cwd, "node_modules");
+  const nodeModulesPath = findNearestNodeModules(cwd);
   const readPaths = [tmpdir(), cwd];
-  if (existsSync(nodeModulesPath)) {
+  if (nodeModulesPath) {
     readPaths.push(nodeModulesPath);
-  }
-  const realNodeModules = existsSync(nodeModulesPath) ? realpathSync(nodeModulesPath) : undefined;
-  if (realNodeModules && !readPaths.includes(realNodeModules)) {
-    readPaths.push(realNodeModules);
+    const realNodeModules = realpathSync(nodeModulesPath);
+    if (!readPaths.includes(realNodeModules)) {
+      readPaths.push(realNodeModules);
+    }
   }
   const capabilities: CommandCapabilities = {
     needsNetwork: false,
