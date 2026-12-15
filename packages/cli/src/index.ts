@@ -46,6 +46,17 @@ import {
   parseStepNumber,
   type LifecycleCommandResult,
 } from "./commands/lifecycle.js";
+import {
+  runRulesAddCommand,
+  runRulesListCommand,
+  runRulesPromoteCommand,
+  runRulesRemoveCommand,
+  runRulesSearchCommand,
+  runRulesShowCommand,
+  runRulesTestCommand,
+  runRulesTrialCommand,
+  type RulesAddCliOptions,
+} from "./commands/rules.js";
 
 type ColorMode = "auto" | "always" | "never";
 
@@ -762,6 +773,178 @@ memoryCommand
       fail(formatter, options, error);
     }
   });
+
+const withRulesAction = async (
+  options: OutputOptions,
+  run: (format: OutputFormat) => Promise<LifecycleCommandResult>,
+): Promise<void> => {
+  let formatter: OutputFormatter;
+  try {
+    formatter = resolveFormatter(options);
+  } catch (error: unknown) {
+    fail(resolveFormatter({}), options, error);
+    return;
+  }
+  await runLifecycle(formatter, options, run);
+};
+
+const rulesCommand = program
+  .command("rules")
+  .description("Discover, add, test, trial, promote, and remove AST lint rules");
+
+rulesCommand.action(() => {
+  rulesCommand.outputHelp();
+});
+
+rulesCommand
+  .command("list")
+  .description("List effective merged rules (presets + local config)")
+  .option("--preset <name>", "Filter by built-in preset name")
+  .option("--source <source>", "Filter by source: preset, override, local, or all")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (options: { preset?: string; source?: string } & OutputOptions) => {
+    await withRulesAction(options, (format) =>
+      runRulesListCommand({
+        format,
+        ...(options.preset !== undefined ? { preset: options.preset } : {}),
+        ...(options.source !== undefined ? { source: options.source } : {}),
+      }),
+    );
+  });
+
+rulesCommand
+  .command("search [query...]")
+  .description("Search existing rules by keywords and optional --example snippet file")
+  .option("--example <file>", "Highlight rules that already match this snippet file")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (queryParts: string[] = [], options: { example?: string } & OutputOptions) => {
+    const query = queryParts.join(" ").trim();
+    await withRulesAction(options, (format) =>
+      runRulesSearchCommand({
+        format,
+        ...(query.length > 0 ? { query } : {}),
+        ...(options.example !== undefined ? { example: options.example } : {}),
+      }),
+    );
+  });
+
+rulesCommand
+  .command("show <id>")
+  .description("Show details, fixtures, and last trial for a rule")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (id: string, options: OutputOptions) => {
+    await withRulesAction(options, (format) => runRulesShowCommand({ id, format }));
+  });
+
+rulesCommand
+  .command("add")
+  .description("Add a lint rule (interactive wizard in TTY, or flags + --yes)")
+  .option("--id <id>", "Kebab-case rule id")
+  .option("--pattern <pattern>", "ast-grep pattern to match")
+  .option("--message <message>", "Message displayed when rule matches")
+  .option("--bad <snippetOrFile>", "Failing example snippet or file path")
+  .option("--good <snippetOrFile>", "Clean example snippet or file path")
+  .option("--edge-flag <snippetOrFile>", "Optional edge example that must match")
+  .option("--edge-clean <snippetOrFile>", "Optional edge example that must stay clean")
+  .option("--fix <text>", "Suggested fix shown after violation message")
+  .option("--severity <severity>", "warning (default) or error")
+  .option("--penalty <number>", "Numeric penalty weight (default 30)")
+  .option("--action <action>", "penalize (default) or disqualify")
+  .option("--language <lang>", "Matcher language override (typescript, tsx, javascript, jsx)")
+  .option("--tier <tier>", "pattern (default), structural, or type-aware")
+  .option("--inside <kinds...>", "Optional enclosing AST node kind(s)")
+  .option("--dry-run", "Preview diff and corpus proof without writing files", false)
+  .option("--yes", "Confirm writing fixtures and updating .perfgym.yaml", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(
+    async (
+      options: Omit<RulesAddCliOptions, "format" | "penalty"> & { penalty?: string } & OutputOptions,
+    ) => {
+      const { penalty: rawPenalty, ...rest } = options;
+      const parsedPenalty = rawPenalty !== undefined ? Number(rawPenalty) : undefined;
+      await withRulesAction(options, (format) =>
+        runRulesAddCommand({
+          ...rest,
+          ...(parsedPenalty !== undefined ? { penalty: parsedPenalty } : {}),
+          format,
+        }),
+      );
+    },
+  );
+
+rulesCommand
+  .command("test <id>")
+  .description("Run a rule against its .perfgym-rules/<id>/ bad/good/edge fixtures")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (id: string, options: OutputOptions) => {
+    await withRulesAction(options, (format) => runRulesTestCommand({ id, format }));
+  });
+
+rulesCommand
+  .command("trial <id>")
+  .description("Run a warn-only trial on target files and compare violation counts")
+  .option("--files <files...>", "Limit trial scan to specific files")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (id: string, options: { files?: string[] } & OutputOptions) => {
+    await withRulesAction(options, (format) =>
+      runRulesTrialCommand({
+        id,
+        format,
+        ...(options.files !== undefined ? { files: options.files } : {}),
+      }),
+    );
+  });
+
+rulesCommand
+  .command("promote <id>")
+  .description("Promote a rule (--to error in v0; --to pack pending v1)")
+  .option("--to <target>", 'Promotion target: "error" (v0)')
+  .option("--dry-run", "Preview promotion without editing .perfgym.yaml", false)
+  .option("--yes", "Apply promotion", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(
+    async (
+      id: string,
+      options: { to?: string; dryRun?: boolean; yes?: boolean } & OutputOptions,
+    ) => {
+      await withRulesAction(options, (format) =>
+        runRulesPromoteCommand({
+          id,
+          format,
+          ...(options.to !== undefined ? { to: options.to } : {}),
+          dryRun: options.dryRun,
+          yes: options.yes,
+        }),
+      );
+    },
+  );
+
+rulesCommand
+  .command("remove <id>")
+  .description("Remove a local rule from .perfgym.yaml and delete its fixtures/trials")
+  .option("--dry-run", "Preview removal without editing files", false)
+  .option("--yes", "Confirm removing rule and fixtures", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(
+    async (id: string, options: { dryRun?: boolean; yes?: boolean } & OutputOptions) => {
+      await withRulesAction(options, (format) =>
+        runRulesRemoveCommand({
+          id,
+          format,
+          dryRun: options.dryRun,
+          yes: options.yes,
+        }),
+      );
+    },
+  );
 
 function runFormattedSync(
   options: OutputOptions,

@@ -176,6 +176,9 @@ const renderViolationsSection = (violations: readonly LintViolation[]): string[]
     lines.push(
       `- **\`${violation.file}:${violation.line}\`** — \`${violation.ruleId}\` (penalty: -${violation.penalty})`,
       `  > ${stripAnsi(violation.message)}`,
+      ...(violation.fix !== undefined && violation.fix.length > 0
+        ? [`  *Fix: ${stripAnsi(violation.fix)}*`]
+        : []),
       `  *Recommendation: ${recommendationFor(violation)}*`,
     );
   }
@@ -380,6 +383,9 @@ export class MarkdownFormatter {
           violation,
         )}: -${violation.penalty})`,
         `  > ${stripAnsi(violation.message)}`,
+        ...(violation.fix !== undefined && violation.fix.length > 0
+          ? [`  *Fix: ${stripAnsi(violation.fix)}*`]
+          : []),
         `  *Recommendation: ${recommendationFor(violation)}*`,
       );
     }

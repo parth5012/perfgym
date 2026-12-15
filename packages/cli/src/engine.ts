@@ -30,8 +30,10 @@ import {
   AstLinterEngine,
   DEFAULT_PRESET,
   resolveRules,
+  resolveRulesWithSource,
   TypecheckGate,
   type AstRule,
+  type ResolvedRuleEntry,
 } from "../../linter/src/index.js";
 import { liveSessionFor } from "./live-session.js";
 
@@ -491,6 +493,20 @@ export function resolveConfigRules(
     rules: config.rules,
     language: config.target?.language,
     configPath,
+  });
+}
+
+export function resolveConfigRulesWithSource(
+  config: PerfGymConfig,
+  configPath: string = CONFIG_FILE_NAME,
+  includeDisabled = false,
+): ResolvedRuleEntry[] {
+  return resolveRulesWithSource({
+    extends: config.extends,
+    rules: config.rules,
+    language: config.target?.language,
+    configPath,
+    includeDisabled,
   });
 }
 
@@ -1066,6 +1082,8 @@ const EXIT_CODE_BY_ERROR_KIND: Readonly<Record<string, number>> = {
   UnknownDriverError: EXIT_USAGE,
   InvalidRunIdError: EXIT_USAGE,
   InvalidStepOptionError: EXIT_USAGE,
+  RuleExistsError: EXIT_USAGE,
+  RuleValidationError: EXIT_USAGE,
   // 3 — lock busy
   SandboxLockBusyError: EXIT_LOCK_BUSY,
   // 4 — sandbox / integrity

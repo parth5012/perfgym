@@ -52,6 +52,7 @@ export interface LintViolation {
   severity: "error" | "warning";
   penalty: number;
   action?: "disqualify" | "penalize";
+  fix?: string;
 }
 
 export interface BenchmarkDistribution {
@@ -151,6 +152,9 @@ export interface PerfGymConfig {
     language?: string;
     enabled?: boolean;
     inside?: string | string[];
+    fix?: string;
+    tier?: "pattern" | "structural" | "type-aware";
+    provisional?: boolean;
   }>;
   metrics: Array<{
     name: string;

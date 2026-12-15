@@ -37,6 +37,17 @@ import {
   type LintOutcome,
   type BenchmarkOutcome,
 } from "../../cli/src/coordinator/index.js";
+import {
+  formatRulesAddMarkdown,
+  formatRulesListMarkdown,
+  formatRulesPromoteMarkdown,
+  formatRulesRemoveMarkdown,
+  formatRulesSearchMarkdown,
+  formatRulesShowMarkdown,
+  formatRulesTestMarkdown,
+  formatRulesTrialMarkdown,
+} from "../../cli/src/commands/rules.js";
+import type { RuleSeverity, RuleTier } from "../../linter/src/index.js";
 
 /**
  * Every tool accepts an explicit response format. Agents are the primary MCP
@@ -193,6 +204,219 @@ export const PERFGYM_TOOLS: McpTool[] = [
       },
     },
   },
+  {
+    name: "perfgym_rules_list",
+    description: "Lists effective merged lint rules (built-in presets + local config overrides). Side-effect-free and usable pre-init.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        preset: {
+          type: "string",
+          description: "Optional preset name filter",
+        },
+        source: {
+          type: "string",
+          enum: ["preset", "override", "local", "all"],
+          description: "Optional rule origin filter",
+        },
+        format: FORMAT_PROPERTY,
+      },
+    },
+  },
+  {
+    name: "perfgym_rules_search",
+    description: "Searches existing rules by keyword query and optional example code snippet (boosts rules already catching the snippet).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Keyword query matched against id, message, pattern, and fix",
+        },
+        example: {
+          type: "string",
+          description: "Relative path to an example file to test against existing rules",
+        },
+        exampleCode: {
+          type: "string",
+          description: "Inline code snippet to test against existing rules",
+        },
+        format: FORMAT_PROPERTY,
+      },
+    },
+  },
+  {
+    name: "perfgym_rules_show",
+    description: "Shows complete metadata, fixtures, and last trial result for one rule id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier to inspect",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "perfgym_rules_add",
+    description: "Proves and adds a new pattern-tier AST rule plus bad/good fixtures. Defaults to dryRun:true (preview only); pass dryRun:false to write.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Kebab-case rule identifier (e.g. 'no-sync-fs')",
+        },
+        pattern: {
+          type: "string",
+          description: "ast-grep pattern to match",
+        },
+        message: {
+          type: "string",
+          description: "Violation message shown when pattern matches",
+        },
+        bad: {
+          type: "string",
+          description: "Bad example code snippet or relative file path (must trigger >=1 match)",
+        },
+        good: {
+          type: "string",
+          description: "Clean example code snippet or relative file path (must stay 0 matches)",
+        },
+        edgeFlag: {
+          type: "string",
+          description: "Optional edge-case snippet/file that must match",
+        },
+        edgeClean: {
+          type: "string",
+          description: "Optional edge-case snippet/file that must stay clean",
+        },
+        fix: {
+          type: "string",
+          description: "Optional fix guidance surfaced after the violation message",
+        },
+        severity: {
+          type: "string",
+          enum: ["warning", "error"],
+          description: "Rule severity (default: warning)",
+        },
+        penalty: {
+          type: "number",
+          description: "Numeric penalty weight (default: 30)",
+        },
+        action: {
+          type: "string",
+          enum: ["penalize", "disqualify"],
+          description: "Fitness action when triggered (default: penalize)",
+        },
+        language: {
+          type: "string",
+          description: "Optional ast-grep language override (typescript, tsx, javascript, jsx)",
+        },
+        tier: {
+          type: "string",
+          enum: ["pattern", "structural", "type-aware"],
+          description: "Rule tier (default: pattern; structural/type-aware scaffold provisional)",
+        },
+        inside: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional enclosing AST node kinds for ast-grep inside matching",
+        },
+        dryRun: {
+          type: "boolean",
+          description: "Preview only when true or omitted (default: true). Pass false to write files and update .perfgym.yaml.",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id", "pattern", "message", "bad"],
+    },
+  },
+  {
+    name: "perfgym_rules_test",
+    description: "Tests a rule directly against its .perfgym-rules/<id>/ bad/good/edge fixtures using parseAndMatch.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier whose fixtures in .perfgym-rules/<id>/ should be verified",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "perfgym_rules_trial",
+    description: "Runs a warn-only trial on target files comparing violation counts with and without the candidate rule and saves .perfgym/rule-trials/<id>.json.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier to trial",
+        },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional list of target files to scan during the trial",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "perfgym_rules_promote",
+    description: "Promotes a local rule severity (--to error supported in v0; --to pack returns v1-pending guidance).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier to promote",
+        },
+        to: {
+          type: "string",
+          enum: ["error", "pack"],
+          description: 'Promotion target: "error" (v0) or "pack" (pending v1)',
+        },
+        dryRun: {
+          type: "boolean",
+          description: "When true, preview promotion without updating .perfgym.yaml",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id", "to"],
+    },
+  },
+  {
+    name: "perfgym_rules_remove",
+    description: "Removes a local rule from .perfgym.yaml and cleans .perfgym-rules/<id>/ and saved trial verdict. Pass yes:true or dryRun:false to apply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier to remove",
+        },
+        dryRun: {
+          type: "boolean",
+          description: "Preview only when true",
+        },
+        yes: {
+          type: "boolean",
+          description: "Set true (or dryRun:false) to apply removal",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -258,7 +482,8 @@ const renderLintMarkdown = (outcome: LintOutcome): string => {
       ...outcome.violations
         .slice(0, 10)
         .map(
-          (v) => `- **${v.ruleId}** \`${v.file}:${v.line}\` — ${v.message} (${v.severity}, penalty ${v.penalty})`
+          (v) =>
+            `- **${v.ruleId}** \`${v.file}:${v.line}\` — ${v.message} (${v.severity}, penalty ${v.penalty})${v.fix ? ` — *Fix: ${v.fix}*` : ""}`
         )
     );
     if (outcome.violations.length > 10) {
@@ -654,8 +879,164 @@ export class PerfGymMcpServer {
         });
       }
 
+      case "perfgym_rules_list": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const outcome = coordinator.handleRulesList({
+            ...(typeof args.preset === "string" ? { preset: args.preset } : {}),
+            ...(typeof args.source === "string"
+              ? { source: args.source as "preset" | "override" | "local" | "all" }
+              : {}),
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesListMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_search": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const outcome = coordinator.handleRulesSearch({
+            ...(typeof args.query === "string" ? { query: args.query } : {}),
+            ...(typeof args.example === "string" ? { example: args.example } : {}),
+            ...(typeof args.exampleCode === "string" ? { exampleCode: args.exampleCode } : {}),
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesSearchMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_show": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const outcome = coordinator.handleRulesShow({
+            id: typeof args.id === "string" ? args.id : "",
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesShowMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_add": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const dryRun = args.dryRun !== false;
+          const outcome = coordinator.handleRulesAdd({
+            id: typeof args.id === "string" ? args.id : "",
+            pattern: typeof args.pattern === "string" ? args.pattern : "",
+            message: typeof args.message === "string" ? args.message : "",
+            bad: typeof args.bad === "string" ? args.bad : "",
+            ...(typeof args.good === "string" ? { good: args.good } : {}),
+            ...(typeof args.edgeFlag === "string" ? { edgeFlag: args.edgeFlag } : {}),
+            ...(typeof args.edgeClean === "string" ? { edgeClean: args.edgeClean } : {}),
+            ...(typeof args.fix === "string" ? { fix: args.fix } : {}),
+            ...(typeof args.severity === "string" ? { severity: args.severity as RuleSeverity } : {}),
+            ...(typeof args.penalty === "number" ? { penalty: args.penalty } : {}),
+            ...(typeof args.action === "string"
+              ? { action: args.action as "disqualify" | "penalize" }
+              : {}),
+            ...(typeof args.language === "string" ? { language: args.language } : {}),
+            ...(typeof args.tier === "string" ? { tier: args.tier as RuleTier } : {}),
+            ...(Array.isArray(args.inside) ? { inside: args.inside as string[] } : {}),
+            dryRun,
+            yes: !dryRun,
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesAddMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_test": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const outcome = coordinator.handleRulesTest({
+            id: typeof args.id === "string" ? args.id : "",
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesTestMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_trial": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const files = Array.isArray(args.files) ? (args.files as string[]) : undefined;
+          const outcome = await coordinator.handleRulesTrial({
+            id: typeof args.id === "string" ? args.id : "",
+            ...(files ? { files } : {}),
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesTrialMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_promote": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const outcome = coordinator.handleRulesPromote({
+            id: typeof args.id === "string" ? args.id : "",
+            to: typeof args.to === "string" ? args.to : "",
+            dryRun: args.dryRun === true,
+            yes: args.dryRun !== true,
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesPromoteMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_remove": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const yes = args.yes === true || args.dryRun === false;
+          const dryRun = args.dryRun === true ? true : !yes;
+          const outcome = coordinator.handleRulesRemove({
+            id: typeof args.id === "string" ? args.id : "",
+            dryRun,
+            yes,
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesRemoveMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
       default:
         throw new Error(`Unknown tool: ${name}`);
+    }
+  }
+
+  private async withRulesCoordinator(
+    formatter: ReturnType<typeof createFormatter>,
+    run: (coordinator: McpServerCoordinator) => Promise<{ text: string; isError?: boolean }>,
+  ): Promise<{ text: string; isError?: boolean }> {
+    try {
+      const coordinator = new McpServerCoordinator({ rootDir: this.cwd });
+      return await run(coordinator);
+    } catch (err: unknown) {
+      return { text: renderToolError(formatter, err), isError: true };
     }
   }
 

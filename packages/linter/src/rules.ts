@@ -11,6 +11,7 @@ import { ConfigError, ERR_CONFIG, type LintViolation } from "../../core/src/inde
 import type { AstRule, RuleOverride, RuleSeverity } from "./index.js";
 
 const SeverityEnum = z.enum(["error", "warning"]);
+const TierEnum = z.enum(["pattern", "structural", "type-aware"]);
 
 const SEVERITY_RANK: Record<RuleSeverity, number> = {
   warning: 1,
@@ -62,6 +63,9 @@ export const RuleSchema = z
     language: z.string().optional(),
     enabled: z.boolean().optional(),
     inside: z.union([z.string(), z.array(z.string())]).optional(),
+    fix: z.string().optional(),
+    tier: TierEnum.optional(),
+    provisional: z.boolean().optional(),
   })
   .superRefine((rule, ctx) => {
     validateFloorConflict(rule, ctx);
@@ -100,6 +104,9 @@ export const RuleOverrideSchema = z
     language: z.string().optional(),
     enabled: z.boolean().optional(),
     inside: z.union([z.string(), z.array(z.string())]).optional(),
+    fix: z.string().optional(),
+    tier: TierEnum.optional(),
+    provisional: z.boolean().optional(),
   })
   .superRefine((rule, ctx) => {
     validateFloorConflict(rule, ctx);
@@ -310,18 +317,29 @@ function mergeRuleOverride(
     ...(override.language !== undefined ? { language: override.language } : {}),
     ...(override.inside !== undefined ? { inside: override.inside } : {}),
     ...(override.enabled !== undefined ? { enabled: override.enabled } : {}),
+    ...(override.fix !== undefined ? { fix: override.fix } : {}),
+    ...(override.tier !== undefined ? { tier: override.tier } : {}),
+    ...(override.provisional !== undefined ? { provisional: override.provisional } : {}),
   };
 
   return merged;
 }
 
+export type RuleSource = "preset" | "override" | "local";
+
+export interface ResolvedRuleEntry {
+  rule: AstRule;
+  source: RuleSource;
+  preset?: string;
+}
+
 /**
  * Compose rules from `extends` presets (depth-first, left-to-right) and
- * project `rules` overrides, enforcing monotonic `severityFloor` constraints,
- * same-list duplicate rejection, and fail-fast checks for unknown presets
- * or unknown partial overrides.
+ * project `rules` overrides, preserving provenance (`preset` | `override` | `local`).
  */
-export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
+export function resolveRulesWithSource(
+  options: ResolveRulesOptions & { includeDisabled?: boolean } = {},
+): ResolvedRuleEntry[] {
   const configPath = options.configPath ?? ".perfgym.yaml";
   const registry: Readonly<Record<string, PresetDefinition>> = {
     ...BUILTIN_PRESETS,
@@ -329,7 +347,7 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
   };
   const extendsList = normaliseExtendsList(options.extends, options.language, configPath);
 
-  const ruleMap = new Map<string, AstRule>();
+  const ruleMap = new Map<string, { rule: AstRule; source: RuleSource; preset?: string }>();
   const visiting = new Set<string>();
   const applied = new Set<string>();
 
@@ -337,6 +355,7 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
     entries: ReadonlyArray<RuleOverride>,
     sourceLabel: string,
     activeExtends: readonly string[],
+    layerOrigin: { kind: "preset"; presetName: string } | { kind: "local" },
   ): void => {
     const seenInLayer = new Set<string>();
     for (const rawEntry of entries) {
@@ -354,13 +373,24 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
 
       const existing = ruleMap.get(override.id);
       if (existing) {
-        ruleMap.set(override.id, mergeRuleOverride(existing, override, configPath, sourceLabel));
+        const merged = mergeRuleOverride(existing.rule, override, configPath, sourceLabel);
+        const nextSource: RuleSource =
+          layerOrigin.kind === "local" ? "override" : existing.source;
+        ruleMap.set(override.id, {
+          rule: merged,
+          source: nextSource,
+          ...(existing.preset !== undefined ? { preset: existing.preset } : {}),
+        });
         continue;
       }
 
       const fullRule = RuleSchema.safeParse(rawEntry);
       if (fullRule.success) {
-        ruleMap.set(override.id, fullRule.data as AstRule);
+        ruleMap.set(override.id, {
+          rule: fullRule.data as AstRule,
+          source: layerOrigin.kind === "preset" ? "preset" : "local",
+          ...(layerOrigin.kind === "preset" ? { preset: layerOrigin.presetName } : {}),
+        });
         continue;
       }
 
@@ -411,7 +441,10 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
     visiting.delete(presetName);
 
     applied.add(presetName);
-    applyLayer(preset.rules, `preset "${presetName}"`, parentExtends);
+    applyLayer(preset.rules, `preset "${presetName}"`, parentExtends, {
+      kind: "preset",
+      presetName,
+    });
   };
 
   for (const presetName of extendsList) {
@@ -422,18 +455,32 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
     if (!Array.isArray(options.rules)) {
       throw configError(configPath, "Invalid 'rules': expected an array of rule objects.");
     }
-    applyLayer(options.rules, "config.rules", extendsList);
+    applyLayer(options.rules, "config.rules", extendsList, { kind: "local" });
   }
 
-  const resolved: AstRule[] = [];
-  for (const rule of ruleMap.values()) {
-    if (rule.enabled === false) {
+  const resolved: ResolvedRuleEntry[] = [];
+  for (const entry of ruleMap.values()) {
+    if (!options.includeDisabled && entry.rule.enabled === false) {
       continue;
     }
-    const { enabled: _enabled, ...activeRule } = rule;
-    resolved.push(activeRule);
+    const { enabled: _enabled, ...activeRule } = entry.rule;
+    resolved.push({
+      rule: options.includeDisabled ? entry.rule : activeRule,
+      source: entry.source,
+      ...(entry.preset !== undefined ? { preset: entry.preset } : {}),
+    });
   }
   return resolved;
+}
+
+/**
+ * Compose rules from `extends` presets (depth-first, left-to-right) and
+ * project `rules` overrides, enforcing monotonic `severityFloor` constraints,
+ * same-list duplicate rejection, and fail-fast checks for unknown presets
+ * or unknown partial overrides.
+ */
+export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
+  return resolveRulesWithSource(options).map((entry) => entry.rule);
 }
 
 export function hasDisqualifier(violations: readonly (LintViolation | AstRule | any)[] = []): boolean {
