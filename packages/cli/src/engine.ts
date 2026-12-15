@@ -435,7 +435,16 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
   const rawInvariants = asRecord(parsed.invariants) ?? {};
   const parsePositiveTimeout = (value: unknown): number | undefined => {
     const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
-    return Number.isFinite(n) && n > 0 ? n : undefined;
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    if (!Number.isInteger(n)) {
+      throw new ConfigError({
+        code: ERR_CONFIG,
+        configPath,
+        reason: "invalid",
+        message: `Invalid invariants timeout in ${configPath}: expected positive integer milliseconds, got ${JSON.stringify(value)}.`,
+      });
+    }
+    return n;
   };
   const invTimeout =
     parsePositiveTimeout(rawInvariants.timeoutMs) ?? parsePositiveTimeout(rawInvariants.timeout_ms);

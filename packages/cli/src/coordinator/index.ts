@@ -976,7 +976,9 @@ export class McpServerCoordinator {
       files = this.discoverTargetFiles(cwd);
     }
 
-    const rules = options.rules ?? resolveConfigRules(this.config);
+    const rules = (options.rules ?? resolveConfigRules(this.config)).filter(
+      (rule) => rule.enabled !== false,
+    );
     const violations: LintViolation[] = [];
     // R6: rule/parse failures must be visible — a broken rule silently
     // applying to nothing is not a clean scan (mirrors AstLinterEngine.scan).

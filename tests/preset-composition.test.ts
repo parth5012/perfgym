@@ -594,4 +594,95 @@ metrics:
     expect(yamlErr.error.kind).toBe("ConfigError");
     expect(yamlErr.error.message).toContain("Invalid YAML");
   });
+
+  it("rejects fractional timeout_ms, closes partial watch handles on startup failure, and filters disabled handleLint options.rules", async () => {
+    fs.mkdirSync(path.join(tempDir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(tempDir, "src/index.ts"), "export const x = foo();\n", "utf8");
+
+    fs.writeFileSync(
+      path.join(tempDir, ".perfgym.yaml"),
+      `
+version: "1.0"
+target:
+  name: "fractional-timeout"
+  language: "typescript"
+  files: ["src/**/*.ts"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+  timeout_ms: "1000.5"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+      "utf8",
+    );
+    expect(() => loadConfig(tempDir)).toThrow(ConfigError);
+
+    // Partial watch startup failure closes existing watchers instead of keeping CLI alive
+    fs.writeFileSync(
+      path.join(tempDir, ".perfgym.yaml"),
+      `
+version: "1.0"
+target:
+  name: "partial-watch"
+  language: "typescript"
+  files: ["src/**/*.ts", "missing_dir/**/*.ts"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+      "utf8",
+    );
+    const repoRoot = path.resolve(__dirname, "..");
+    const tsxBin = path.join(repoRoot, "node_modules/.bin/tsx");
+    const cliEntry = path.join(repoRoot, "packages/cli/src/index.ts");
+    const watchProc = spawnSync(tsxBin, [cliEntry, "watch", "--format", "json"], {
+      cwd: tempDir,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    expect(watchProc.signal).toBeNull();
+    expect(watchProc.status).toBe(1);
+    const watchErr = JSON.parse(watchProc.stdout) as { error: { message: string } };
+    expect(watchErr.error.message).toMatch(/ENOENT|missing_dir/);
+
+    // Explicit options.rules with enabled: false are filtered in handleLint
+    const driver = new InMemorySandboxDriver({
+      allowedGlobs: ["src/**/*"],
+      initialFiles: { "src/index.ts": "export const x = foo();\n" },
+    });
+    const coordinator = new McpServerCoordinator({
+      rootDir: tempDir,
+      driver,
+      config: {
+        version: "1.0",
+        target: { name: "lint-explicit", language: "typescript", files: ["src/**/*.ts"] },
+        extends: [],
+        invariants: { command: "node -e 'process.exit(0)'" },
+        metrics: [{ name: "latency", command: "node -e 'console.log(1)'", goal: "minimize", weight: 1 }],
+      },
+    });
+    const lintRes = await coordinator.handleLint({
+      files: ["src/index.ts"],
+      rules: [
+        {
+          id: "disabled-foo",
+          message: "No foo",
+          severity: "error",
+          penalty: 50,
+          action: "penalize",
+          pattern: "foo()",
+          enabled: false,
+        },
+      ],
+    });
+    expect(lintRes.passed).toBe(true);
+    expect(lintRes.violations).toHaveLength(0);
+  });
 });
