@@ -89,7 +89,6 @@ export class AstLinterEngine {
       const language = languageForFile(file);
 
       for (const rule of this.rules) {
-        if (rule.enabled === false) continue;
         const lang = rule.language ?? language;
         const result = parseAndMatch(rule.pattern, content, lang, rule.inside);
         if (result.error) {
