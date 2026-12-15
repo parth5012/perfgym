@@ -12,14 +12,29 @@ rule:
       - kind: for_in_statement
       - kind: for_statement
       - kind: while_statement
+      - kind: do_statement
       - kind: arrow_function
         inside:
           kind: arguments
-          stopBy: end
+          stopBy: neighbor
+          not:
+            inside:
+              kind: call_expression
+              stopBy: neighbor
+              has:
+                field: function
+                regex: "^(React\\.)?(memo|forwardRef)$"
       - kind: function_expression
         inside:
           kind: arguments
-          stopBy: end
+          stopBy: neighbor
+          not:
+            inside:
+              kind: call_expression
+              stopBy: neighbor
+              has:
+                field: function
+                regex: "^(React\\.)?(memo|forwardRef)$"
     stopBy: end
 ---
 id: ts-hooks-in-callback-ts
@@ -36,12 +51,27 @@ rule:
       - kind: for_in_statement
       - kind: for_statement
       - kind: while_statement
+      - kind: do_statement
       - kind: arrow_function
         inside:
           kind: arguments
-          stopBy: end
+          stopBy: neighbor
+          not:
+            inside:
+              kind: call_expression
+              stopBy: neighbor
+              has:
+                field: function
+                regex: "^(React\\.)?(memo|forwardRef)$"
       - kind: function_expression
         inside:
           kind: arguments
-          stopBy: end
+          stopBy: neighbor
+          not:
+            inside:
+              kind: call_expression
+              stopBy: neighbor
+              has:
+                field: function
+                regex: "^(React\\.)?(memo|forwardRef)$"
     stopBy: end
