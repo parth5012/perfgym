@@ -422,12 +422,12 @@ export function loadConfig(rootDir: string = process.cwd()): PerfGymConfig {
   const normalisedCertification = normaliseCertification(parsed, configPath);
 
   const rawInvariants = asRecord(parsed.invariants) ?? {};
+  const parsePositiveTimeout = (value: unknown): number | undefined => {
+    const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
   const invTimeout =
-    typeof rawInvariants.timeoutMs === "number" && Number.isFinite(rawInvariants.timeoutMs)
-      ? rawInvariants.timeoutMs
-      : typeof rawInvariants.timeout_ms === "number" && Number.isFinite(rawInvariants.timeout_ms)
-        ? rawInvariants.timeout_ms
-        : undefined;
+    parsePositiveTimeout(rawInvariants.timeoutMs) ?? parsePositiveTimeout(rawInvariants.timeout_ms);
 
   const config: PerfGymConfig = {
     ...(parsed as unknown as PerfGymConfig),

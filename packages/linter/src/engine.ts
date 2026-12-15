@@ -41,7 +41,7 @@ export class AstLinterEngine {
   private projectRoot: string | null;
 
   constructor(rules: AstRule[] = [], projectRoot?: string, executor?: CommandExecutor) {
-    this.rules = [...rules];
+    this.rules = rules.filter((r) => r.enabled !== false);
     this.projectRoot = projectRoot ?? null;
     this.typecheck = new TypecheckGate(undefined, executor);
     if (this.projectRoot) {
@@ -50,7 +50,9 @@ export class AstLinterEngine {
   }
 
   public addRule(rule: AstRule): void {
-    this.rules.push(rule);
+    if (rule.enabled !== false) {
+      this.rules.push(rule);
+    }
   }
 
   public async scan(files: string[]): Promise<ScanResult> {
@@ -87,6 +89,7 @@ export class AstLinterEngine {
       const language = languageForFile(file);
 
       for (const rule of this.rules) {
+        if (rule.enabled === false) continue;
         const lang = rule.language ?? language;
         const result = parseAndMatch(rule.pattern, content, lang, rule.inside);
         if (result.error) {

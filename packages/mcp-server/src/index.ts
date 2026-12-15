@@ -32,7 +32,6 @@ import {
 } from "../../cli/src/engine.js";
 import {
   McpServerCoordinator,
-  type StepEvaluation,
   type InvariantResult,
   type StatusReport,
   type LintOutcome,
@@ -784,7 +783,7 @@ export class PerfGymMcpServer {
         if (res !== null && res !== undefined) {
           stdout.write(JSON.stringify(res) + "\n");
         }
-      } catch (err: unknown) {
+      } catch {
         const errRes: JsonRpcResponse = {
           jsonrpc: "2.0",
           id: null,

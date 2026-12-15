@@ -1,6 +1,6 @@
 import { watch } from "node:fs";
 import { loadConfig } from "../engine.js";
-import { matchesGlob } from "../../../core/src/index.js";
+import { ConfigError, matchesGlob } from "../../../core/src/index.js";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -16,6 +16,9 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
   try {
     config = loadConfig();
   } catch (err) {
+    if (err instanceof ConfigError && err.reason !== "missing") {
+      throw err;
+    }
     log(`watch: ${(err as Error).message}`);
     return { stop: () => {} };
   }
