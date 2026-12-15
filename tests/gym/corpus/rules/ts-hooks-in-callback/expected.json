@@ -1,0 +1,26 @@
+{
+  "ruleId": "ts-hooks-in-callback",
+  "pack": "p1_ts",
+  "engine": "ast-grep",
+  "good": [
+    "good/p1_ts/ts-single-owner.ts",
+    "good/p1_ts/config/env.ts",
+    "good/p1_ts/ts-hooks-in-callback.tsx",
+    "good/p1_ts/ts-empty-catch.ts",
+    "good/p1_ts/transport/client.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/ts-hooks-in-callback.tsx",
+      "ruleId": "ts-hooks-in-callback",
+      "line": 4
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/ts-hooks-in-callback.tsx",
+      "ruleId": "ts-hooks-in-callback",
+      "line": 5
+    }
+  ]
+}
