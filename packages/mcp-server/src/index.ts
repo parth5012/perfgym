@@ -418,17 +418,24 @@ export class PerfGymMcpServer {
    * snapshots across stateless calls, which used to make rollback a
    * success-reporting no-op. Non-git workspaces stay on the in-memory driver.
    */
-  private async withCoordinator<T>(
-    run: (coordinator: McpServerCoordinator) => Promise<T>
-  ): Promise<T> {
-    const targetGlobs = this.bestEffortConfig()?.target.files ?? ["src/**/*"];
-    const driver = fs.existsSync(path.join(this.cwd, ".git"))
-      ? new GitWorktreeDriver({ repoRoot: this.cwd, allowedGlobs: targetGlobs })
-      : new InMemorySandboxDriver({ allowedGlobs: targetGlobs });
-    const coordinator = new McpServerCoordinator({
-      rootDir: this.cwd,
-      driver,
-    });
+  private async withCoordinator(
+    formatter: ReturnType<typeof createFormatter>,
+    run: (coordinator: McpServerCoordinator) => Promise<{ text: string; isError?: boolean }>,
+  ): Promise<{ text: string; isError?: boolean }> {
+    let coordinator: McpServerCoordinator;
+    let driver: GitWorktreeDriver | InMemorySandboxDriver;
+    try {
+      const targetGlobs = this.bestEffortConfig()?.target.files ?? ["src/**/*"];
+      driver = fs.existsSync(path.join(this.cwd, ".git"))
+        ? new GitWorktreeDriver({ repoRoot: this.cwd, allowedGlobs: targetGlobs })
+        : new InMemorySandboxDriver({ allowedGlobs: targetGlobs });
+      coordinator = new McpServerCoordinator({
+        rootDir: this.cwd,
+        driver,
+      });
+    } catch (err: unknown) {
+      return { text: renderToolError(formatter, err), isError: true };
+    }
     const sandbox = coordinator.getSandbox();
     try {
       const result = await run(coordinator);
@@ -513,7 +520,7 @@ export class PerfGymMcpServer {
         // also owns the sandbox lock and writes the state record).
         const stored = samples === undefined ? loadSession(this.cwd) : null;
 
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             let state: PerfGymState;
             let distributions: Record<string, BenchmarkDistribution> | undefined;
@@ -537,7 +544,7 @@ export class PerfGymMcpServer {
         const samples = typeof args.samples === "number" ? args.samples : undefined;
         const minDelta = typeof args.minDelta === "number" ? args.minDelta : undefined;
 
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const evaluation = await coordinator.handleStep({ files, samples, minDelta });
             return { text: formatter.formatStep(evaluation, this.bestEffortConfig()) };
@@ -548,7 +555,7 @@ export class PerfGymMcpServer {
       }
 
       case "perfgym_rollback": {
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const outcome = await coordinator.handleRollback();
             return {
@@ -575,7 +582,7 @@ export class PerfGymMcpServer {
       }
 
       case "perfgym_status": {
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const report = await coordinator.handleStatus();
             return {
@@ -595,7 +602,7 @@ export class PerfGymMcpServer {
         const timeoutMs = typeof args.timeoutMs === "number" ? args.timeoutMs : undefined;
         const samples = typeof args.samples === "number" ? args.samples : undefined;
 
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const result = await coordinator.handleTest({ command, timeoutMs, samples });
             return {
@@ -613,7 +620,7 @@ export class PerfGymMcpServer {
       case "perfgym_lint": {
         const files = Array.isArray(args.files) ? (args.files as string[]) : undefined;
 
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const outcome = await coordinator.handleLint({ files });
             return {
@@ -633,7 +640,7 @@ export class PerfGymMcpServer {
         const command = typeof args.command === "string" ? args.command : undefined;
         const samples = typeof args.samples === "number" ? args.samples : undefined;
 
-        return this.withCoordinator(async (coordinator) => {
+        return this.withCoordinator(formatter, async (coordinator) => {
           try {
             const outcome = await coordinator.handleBenchmark({ metric, command, samples });
             return {

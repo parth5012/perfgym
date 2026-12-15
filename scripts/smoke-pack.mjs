@@ -33,6 +33,22 @@ const consumerDir = path.join(tempRoot, "consumer");
 const isWin = process.platform === "win32";
 const npmCmd = isWin ? "npm.cmd" : "npm";
 
+/** Quote a cmd.exe argument safely so spaces in %TEMP% stay intact on Windows. */
+function quoteCmdArg(arg) {
+  return `"${String(arg).replace(/"/g, '""')}"`;
+}
+
+function runBinSync(cmd, args, options = {}) {
+  if (!isWin) {
+    return execFileSync(cmd, args, options);
+  }
+  const commandLine = [cmd, ...args].map(quoteCmdArg).join(" ");
+  return execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", commandLine], {
+    ...options,
+    windowsVerbatimArguments: true,
+  });
+}
+
 function collectFiles(dir, out = []) {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
@@ -49,10 +65,9 @@ try {
   mkdirSync(packDir, { recursive: true });
   mkdirSync(consumerDir, { recursive: true });
 
-  const packOut = execFileSync(npmCmd, ["pack", "--pack-destination", packDir], {
+  const packOut = runBinSync(npmCmd, ["pack", "--pack-destination", packDir], {
     cwd: repoRoot,
     encoding: "utf8",
-    shell: isWin,
   }).trim();
   const tarballName = packOut.split(/\r?\n/).pop()?.trim();
   assert.ok(tarballName, `Expected npm pack tarball name, got: ${packOut}`);
@@ -65,10 +80,9 @@ try {
     "utf8",
   );
 
-  execFileSync(npmCmd, ["install", "--no-audit", "--no-fund", tarballPath], {
+  runBinSync(npmCmd, ["install", "--no-audit", "--no-fund", tarballPath], {
     cwd: consumerDir,
     stdio: "inherit",
-    shell: isWin,
   });
 
   const installedPkgDir = path.join(consumerDir, "node_modules", "perfgym");
@@ -105,7 +119,7 @@ try {
   );
 
   // Verify consumer TypeScript compilation against all 6 package exports
-  const tscBin = path.join(repoRoot, "node_modules", ".bin", isWin ? "tsc.cmd" : "tsc");
+  const tscScript = path.join(repoRoot, "node_modules", "typescript", "bin", "tsc");
   writeFileSync(
     path.join(consumerDir, "check-exports.ts"),
     [
@@ -130,9 +144,8 @@ try {
           module: "ESNext",
           moduleResolution: "bundler",
           strict: true,
-          skipLibCheck: true,
+          skipLibCheck: false,
           noEmit: true,
-          typeRoots: [path.join(repoRoot, "node_modules", "@types")],
         },
         include: ["check-exports.ts"],
       },
@@ -141,18 +154,16 @@ try {
     ),
     "utf8",
   );
-  execFileSync(tscBin, ["-p", path.join(consumerDir, "tsconfig.json")], {
+  execFileSync(process.execPath, [tscScript, "-p", path.join(consumerDir, "tsconfig.json")], {
     cwd: consumerDir,
     stdio: "inherit",
-    shell: isWin,
   });
 
   // Run both the installed .bin shim and the bin/*.js entrypoint directly
   const perfgymShim = path.join(consumerDir, "node_modules", ".bin", isWin ? "perfgym.cmd" : "perfgym");
-  const helpOut = execFileSync(perfgymShim, ["--help"], {
+  const helpOut = runBinSync(perfgymShim, ["--help"], {
     cwd: consumerDir,
     encoding: "utf8",
-    shell: isWin,
   });
   assert.ok(helpOut.includes("perfgym"), "perfgym --help output missing 'perfgym'");
   assert.ok(helpOut.includes("baseline"), "perfgym --help output missing 'baseline'");

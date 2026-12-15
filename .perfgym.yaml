@@ -25,7 +25,8 @@ benchmark:
 
 metrics:
   - name: "cli_bundle_bytes"
-    command: "node -e \"const fs=require('fs'); console.log(fs.statSync('dist/cli.js').size);\""
+    command: >-
+      node --input-type=module -e 'import { mkdtempSync, rmSync, statSync } from "node:fs"; import { tmpdir } from "node:os"; import path from "node:path"; import { build } from "vite"; const outDir = mkdtempSync(path.join(tmpdir(), "pg-bundle-")); try { await build({ logLevel: "silent", build: { outDir, emptyOutDir: true, lib: { entry: { cli: path.resolve("packages/cli/src/index.ts") }, formats: ["es"] } } }); console.log(statSync(path.join(outDir, "cli.js")).size); } finally { rmSync(outDir, { recursive: true, force: true }); }'
     goal: "minimize"
     weight: 1
     unit: "bytes"

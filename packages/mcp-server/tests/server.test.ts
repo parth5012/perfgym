@@ -496,4 +496,40 @@ metrics:
     // Check that file was restored
     expect(fs.readFileSync(path.join(testDir, "initial.txt"), "utf8")).toBe("hello");
   });
+
+  it("returns formatted tool error (not JSON-RPC -32000) when .perfgym.yaml has invalid preset", async () => {
+    fs.writeFileSync(
+      path.join(testDir, ".perfgym.yaml"),
+      `
+version: "1.0"
+target:
+  name: "mcp-invalid-preset"
+  language: "typescript"
+  files: ["src/**/*"]
+extends:
+  - "perfgym:typo"
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+      "utf8",
+    );
+
+    const res = await server.handleJsonRpcRequest({
+      jsonrpc: "2.0",
+      id: 40,
+      method: "tools/call",
+      params: { name: "perfgym_lint", arguments: { format: "json" } },
+    });
+
+    expect(res.error).toBeUndefined();
+    expect(res.result.isError).toBe(true);
+    const doc = JSON.parse(res.result.content[0].text as string) as { error: { kind: string; message: string } };
+    expect(doc.error.kind).toBe("ConfigError");
+    expect(doc.error.message).toContain("perfgym:typo");
+  });
 });
