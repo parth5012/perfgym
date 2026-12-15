@@ -1,0 +1,33 @@
+{
+  "ruleId": "no-dynamic-eval",
+  "pack": "p1_ts",
+  "engine": "perfgym-linter",
+  "good": [
+    "good/p1_ts/perf_clean.ts",
+    "good/p1_ts/ts-empty-catch.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/anti-cheat.ts",
+      "ruleId": "no-dynamic-eval",
+      "line": 4
+    },
+    {
+      "file": "bad/p1_ts/anti-cheat.ts",
+      "ruleId": "no-dynamic-eval",
+      "line": 5
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/no-dynamic-eval.ts",
+      "ruleId": "no-dynamic-eval",
+      "line": 3
+    },
+    {
+      "file": "edge/p1_ts/no-function-constructor.ts",
+      "ruleId": "no-dynamic-eval",
+      "line": 3
+    }
+  ]
+}

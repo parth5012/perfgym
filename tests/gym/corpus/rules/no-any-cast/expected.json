@@ -1,0 +1,23 @@
+{
+  "ruleId": "no-any-cast",
+  "pack": "p1_ts",
+  "engine": "perfgym-linter",
+  "good": [
+    "good/p1_ts/perf_clean.ts",
+    "good/p1_ts/ts-empty-catch.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/anti-cheat.ts",
+      "ruleId": "no-any-cast",
+      "line": 2
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/anti-cheat.ts",
+      "ruleId": "no-any-cast",
+      "line": 2
+    }
+  ]
+}
