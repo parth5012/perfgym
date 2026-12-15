@@ -1,0 +1,23 @@
+{
+  "ruleId": "no-fetch-in-loop",
+  "pack": "p1_ts",
+  "engine": "perfgym-linter",
+  "good": [
+    "good/p1_ts/perf_clean.ts",
+    "good/p1_ts/ts-empty-catch.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/no-fetch-in-loop.ts",
+      "ruleId": "no-fetch-in-loop",
+      "line": 3
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/no-fetch-in-loop.ts",
+      "ruleId": "no-fetch-in-loop",
+      "line": 4
+    }
+  ]
+}

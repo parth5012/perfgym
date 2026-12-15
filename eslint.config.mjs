@@ -12,6 +12,7 @@ export default tseslint.config(
       "examples/**",
       "demo/**",
       "packages/lint-packs/**",
+      "tests/gym/corpus/**",
     ],
   },
   js.configs.recommended,
