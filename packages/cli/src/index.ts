@@ -763,6 +763,25 @@ memoryCommand
     }
   });
 
+function runFormattedSync(
+  options: OutputOptions,
+  run: (formatter: OutputFormatter) => void,
+): void {
+  let formatter: OutputFormatter;
+  try {
+    formatter = resolveFormatter(options);
+  } catch (error: unknown) {
+    fail(resolveFormatter({}), options, error);
+    return;
+  }
+  applyColorPolicy(formatter, options);
+  try {
+    run(formatter);
+  } catch (error: unknown) {
+    fail(formatter, options, error);
+  }
+}
+
 program
   .command("component")
   .description("Show configured component budgets, or evaluate them against collected metrics")
@@ -770,15 +789,7 @@ program
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
   .action((options: OutputOptions & { metrics?: string }) => {
-    let formatter: OutputFormatter;
-    try {
-      formatter = resolveFormatter(options);
-    } catch (error: unknown) {
-      fail(resolveFormatter({}), options, error);
-      return;
-    }
-    applyColorPolicy(formatter, options);
-    try {
+    runFormattedSync(options, (formatter) => {
       const res = runComponentCommand({ metricsPath: options.metrics });
       if (!res.passed) process.exitCode = 1;
       if (formatter.format === "json") {
@@ -786,9 +797,7 @@ program
       } else {
         write(render(formatter, res.markdown, options));
       }
-    } catch (error: unknown) {
-      fail(formatter, options, error);
-    }
+    });
   });
 
 program
@@ -797,19 +806,9 @@ program
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
   .action((options: OutputOptions) => {
-    let formatter: OutputFormatter;
-    try {
-      formatter = resolveFormatter(options);
-    } catch (error: unknown) {
-      fail(resolveFormatter({}), options, error);
-      return;
-    }
-    applyColorPolicy(formatter, options);
-    try {
+    runFormattedSync(options, () => {
       runWatchCommand();
-    } catch (error: unknown) {
-      fail(formatter, options, error);
-    }
+    });
   });
 
 program

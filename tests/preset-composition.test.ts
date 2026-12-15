@@ -575,6 +575,7 @@ metrics:
       const proc = spawnSync(tsxBin, [cliEntry, cmd, "--format", "json"], {
         cwd: tempDir,
         encoding: "utf8",
+        timeout: 15000,
       });
       expect(proc.status).toBe(2);
       const parsed = JSON.parse(proc.stdout) as { error: { kind: string; message: string } };
@@ -586,6 +587,7 @@ metrics:
     const yamlProc = spawnSync(tsxBin, [cliEntry, "component", "--format", "json"], {
       cwd: tempDir,
       encoding: "utf8",
+      timeout: 15000,
     });
     expect(yamlProc.status).toBe(2);
     const yamlErr = JSON.parse(yamlProc.stdout) as { error: { kind: string; message: string } };
