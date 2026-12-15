@@ -614,4 +614,29 @@ metrics:
       expect(res.evaluation.revertReason).toBeDefined();
     });
   });
+
+  describe("loadConfig invariants.timeout_ms normalisation", () => {
+    it("normalises invariants.timeout_ms into invariants.timeoutMs", () => {
+      fs.writeFileSync(
+        path.join(testDir, ".perfgym.yaml"),
+        `
+version: "1.0"
+target:
+  name: "inv-timeout"
+  language: "typescript"
+  files: ["src/**/*.ts"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+  timeout_ms: 25000
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+        "utf8",
+      );
+      expect(loadConfig(testDir).invariants.timeoutMs).toBe(25000);
+    });
+  });
 });
