@@ -56,6 +56,7 @@ export interface LintMatchJson {
   penalty: number;
   action: LintAction;
   codeSnippet: string | null;
+  fix?: string;
 }
 
 export interface TailGuardJson {
@@ -136,6 +137,7 @@ export const toLintMatchJson = (violation: LintViolation): LintMatchJson => ({
   penalty: violation.penalty,
   action: resolveLintAction(violation),
   codeSnippet: null,
+  ...(violation.fix !== undefined ? { fix: stripAnsi(violation.fix) } : {}),
 });
 
 export const totalPenaltyOf = (violations: readonly LintViolation[]): number =>

@@ -14,6 +14,14 @@ const TOOL_NAMES = [
   "perfgym_test",
   "perfgym_lint",
   "perfgym_benchmark",
+  "perfgym_rules_list",
+  "perfgym_rules_search",
+  "perfgym_rules_show",
+  "perfgym_rules_add",
+  "perfgym_rules_test",
+  "perfgym_rules_trial",
+  "perfgym_rules_promote",
+  "perfgym_rules_remove",
 ] as const;
 
 describe("PerfGym MCP Server extended tools (Ticket #45)", () => {
@@ -131,7 +139,7 @@ metrics:
     for (const expected of TOOL_NAMES) {
       expect(names).toContain(expected);
     }
-    expect(tools.length).toBe(7);
+    expect(tools.length).toBe(15);
 
     for (const tool of tools) {
       for (const [prop, def] of Object.entries(tool.inputSchema.properties)) {

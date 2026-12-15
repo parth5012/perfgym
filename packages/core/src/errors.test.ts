@@ -9,6 +9,8 @@ import {
   ERR_INVALID_RUN_ID,
   ERR_LLM_DRIVER,
   ERR_LLM_PARSE,
+  ERR_RULE_EXISTS,
+  ERR_RULE_VALIDATION,
   ERR_SANDBOX_LOCK_NOT_HELD,
   ERR_WORKTREE_DISK_BUDGET_EXCEEDED,
   FileNotFoundError,
@@ -25,6 +27,8 @@ import {
   MissingApiKeyError,
   PathOutsideTargetError,
   PathTraversalError,
+  RuleExistsError,
+  RuleValidationError,
   SandboxLockBusyError,
   SandboxLockNotHeldError,
   SessionFlushError,
@@ -340,6 +344,20 @@ describe("error vocabulary invariants", () => {
         capBytes: 100,
         usedBytes: 200,
         message: "worktree disk budget exceeded",
+      }),
+    () =>
+      new RuleExistsError({
+        code: ERR_RULE_EXISTS,
+        ruleId: "no-sync-fs",
+        hint: "Pick a different rule id.",
+        message: "rule already exists",
+      }),
+    () =>
+      new RuleValidationError({
+        code: ERR_RULE_VALIDATION,
+        field: "pattern",
+        hint: "Provide a valid ast-grep pattern.",
+        message: "rule validation failed",
       }),
   ];
 
