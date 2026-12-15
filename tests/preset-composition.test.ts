@@ -12,6 +12,9 @@ import {
 import { generateStarterConfig, loadConfig, resolveConfigRules } from "../packages/cli/src/engine.js";
 import { McpServerCoordinator } from "../packages/cli/src/coordinator/index.js";
 import { runLintCommand } from "../packages/cli/src/commands/lifecycle.js";
+import { runComponentCommand } from "../packages/cli/src/commands/component.js";
+import { runWatchCommand } from "../packages/cli/src/commands/watch.js";
+import { AstLinterEngine } from "../packages/linter/src/index.js";
 
 describe("Preset composition semantics (Tickets #111 / #115)", () => {
   let tempDir: string;
@@ -464,5 +467,104 @@ metrics:
     expect(testOutcome.passed).toBe(true);
     const lintOutcome = await coordinator.handleLint({ files: ["src/index.ts"] });
     expect(lintOutcome.disqualified).toBe(true);
+  });
+
+  it("rejects conflicting dual floors and duplicate preset entries in extends", () => {
+    expect(() =>
+      resolveRules({
+        extends: [],
+        rules: [
+          {
+            id: "dual-floor",
+            message: "Conflict",
+            severity: "error",
+            severityFloor: "warning",
+            severity_floor: "error",
+            penalty: 10,
+            pattern: "foo()",
+          },
+        ],
+      }),
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      resolveRules({
+        extends: ["perfgym:typescript-perf", "perfgym:typescript-perf"],
+      }),
+    ).toThrow(ConfigError);
+  });
+
+  it("AstLinterEngine skips rules with enabled: false and loadConfig parses string timeout_ms", async () => {
+    fs.mkdirSync(path.join(tempDir, "src"), { recursive: true });
+    const targetFile = path.join(tempDir, "src/index.ts");
+    fs.writeFileSync(targetFile, "export const x = foo();\n", "utf8");
+
+    const engine = new AstLinterEngine([
+      {
+        id: "disabled-custom",
+        message: "No foo",
+        severity: "error",
+        penalty: 0,
+        action: "disqualify",
+        pattern: "foo()",
+        enabled: false,
+      },
+    ]);
+    const scan = await engine.scan([targetFile]);
+    expect(scan.passed).toBe(true);
+    expect(scan.violations).toHaveLength(0);
+
+    fs.writeFileSync(
+      path.join(tempDir, ".perfgym.yaml"),
+      `
+version: "1.0"
+target:
+  name: "string-timeout"
+  language: "typescript"
+  files: ["src/**/*.ts"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+  timeout_ms: "25000"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+      "utf8",
+    );
+    expect(loadConfig(tempDir).invariants.timeoutMs).toBe(25000);
+  });
+
+  it("runComponentCommand and runWatchCommand surface ConfigError('invalid') instead of swallowing it", () => {
+    fs.writeFileSync(
+      path.join(tempDir, ".perfgym.yaml"),
+      `
+version: "1.0"
+target:
+  name: "bad-preset"
+  language: "typescript"
+  files: ["src/**/*.ts"]
+extends:
+  - "perfgym:typo"
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "latency"
+    command: "node -e 'console.log(1)'"
+    goal: "minimize"
+    weight: 1
+`,
+      "utf8",
+    );
+
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(tempDir);
+      expect(() => runComponentCommand()).toThrow(ConfigError);
+      expect(() => runWatchCommand()).toThrow(ConfigError);
+    } finally {
+      process.chdir(prevCwd);
+    }
   });
 });

@@ -6,6 +6,7 @@ target:
     - "packages/core/src/pipeline/fitness.ts"
     - "packages/core/src/bench/blackhole.ts"
     - "packages/linter/src/matcher.ts"
+    - "packages/linter/src/rules.ts"
     - "packages/cli/src/commands/ci.ts"
 
 extends:
@@ -26,7 +27,7 @@ benchmark:
 metrics:
   - name: "cli_bundle_bytes"
     command: >-
-      node --input-type=module -e 'import { mkdtempSync, rmSync, statSync } from "node:fs"; import { tmpdir } from "node:os"; import path from "node:path"; import { build } from "vite"; const outDir = mkdtempSync(path.join(tmpdir(), "pg-bundle-")); try { await build({ logLevel: "silent", build: { outDir, emptyOutDir: true, lib: { entry: { cli: path.resolve("packages/cli/src/index.ts") }, formats: ["es"] } } }); console.log(statSync(path.join(outDir, "cli.js")).size); } finally { rmSync(outDir, { recursive: true, force: true }); }'
+      node --input-type=module -e 'import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"; import { builtinModules } from "node:module"; import { tmpdir } from "node:os"; import path from "node:path"; import { build } from "vite"; const pkg = JSON.parse(readFileSync("package.json", "utf8")); const external = [...builtinModules, ...builtinModules.map((m) => `node:${m}`), ...Object.keys(pkg.dependencies ?? {})]; const outDir = mkdtempSync(path.join(tmpdir(), "pg-bundle-")); try { await build({ configFile: false, logLevel: "silent", build: { outDir, emptyOutDir: true, target: "node20", ssr: true, lib: { entry: { cli: path.resolve("packages/cli/src/index.ts") }, formats: ["es"] }, rollupOptions: { external } } }); const total = readdirSync(outDir).filter((f) => f.endsWith(".js")).reduce((sum, f) => sum + statSync(path.join(outDir, f)).size, 0); console.log(total); } finally { rmSync(outDir, { recursive: true, force: true }); }'
     goal: "minimize"
     weight: 1
     unit: "bytes"

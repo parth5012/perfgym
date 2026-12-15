@@ -3,7 +3,7 @@
   "compilerOptions": {
     "rootDir": "packages",
     "declaration": true,
-    "declarationMap": true,
+    "declarationMap": false,
     "declarationDir": "dist/types",
     "emitDeclarationOnly": true,
     "noEmit": false

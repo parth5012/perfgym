@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
@@ -47,5 +48,16 @@ describe("Consumer packaging contract (Ticket #112)", () => {
   it("tsconfig.build.json and scripts/smoke-pack.mjs exist", () => {
     expect(existsSync(path.join(repoRoot, "tsconfig.build.json"))).toBe(true);
     expect(existsSync(path.join(repoRoot, "scripts/smoke-pack.mjs"))).toBe(true);
+  });
+
+  it("bin/perfgym.js boots built dist/cli.js directly when dist is built", () => {
+    const distCli = path.join(repoRoot, "dist/cli.js");
+    if (!existsSync(distCli)) return;
+    const out = execFileSync(process.execPath, [path.join(repoRoot, "bin/perfgym.js"), "--help"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(out).toContain("perfgym");
+    expect(out).toContain("ci");
   });
 });

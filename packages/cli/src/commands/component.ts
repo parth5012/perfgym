@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { loadConfig } from "../engine.js";
 import type { PerfGymConfig, ComponentMetric, ComponentBudget } from "../../../core/src/index.js";
-import { evaluateComponentBudgets, componentPenalty } from "../../../core/src/index.js";
+import { ConfigError, evaluateComponentBudgets, componentPenalty } from "../../../core/src/index.js";
 
 export interface ComponentCommandOptions {
   /** Path to a collected component-metrics JSON file (Map 15, #94). */
@@ -68,6 +68,9 @@ export function runComponentCommand(options: ComponentCommandOptions = {}): Comp
   try {
     config = loadConfig();
   } catch (err) {
+    if (err instanceof ConfigError && err.reason !== "missing") {
+      throw err;
+    }
     // An explicit evaluation request must not report success just because
     // there is no .perfgym.yaml to evaluate against.
     const failed = Boolean(options.metricsPath);

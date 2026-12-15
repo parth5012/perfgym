@@ -24,6 +24,22 @@ function normaliseFloor(
   return camel ?? snake;
 }
 
+function validateFloorConflict(
+  rule: { id: string; severityFloor?: RuleSeverity; severity_floor?: RuleSeverity },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    rule.severityFloor !== undefined &&
+    rule.severity_floor !== undefined &&
+    rule.severityFloor !== rule.severity_floor
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Rule "${rule.id}" has conflicting severityFloor ("${rule.severityFloor}") and severity_floor ("${rule.severity_floor}").`,
+    });
+  }
+}
+
 function maxFloor(
   a: RuleSeverity | undefined,
   b: RuleSeverity | undefined,
@@ -48,6 +64,7 @@ export const RuleSchema = z
     inside: z.union([z.string(), z.array(z.string())]).optional(),
   })
   .superRefine((rule, ctx) => {
+    validateFloorConflict(rule, ctx);
     const floor = normaliseFloor(rule.severityFloor, rule.severity_floor);
     if (floor !== undefined && SEVERITY_RANK[rule.severity] < SEVERITY_RANK[floor]) {
       ctx.addIssue({
@@ -83,6 +100,9 @@ export const RuleOverrideSchema = z
     language: z.string().optional(),
     enabled: z.boolean().optional(),
     inside: z.union([z.string(), z.array(z.string())]).optional(),
+  })
+  .superRefine((rule, ctx) => {
+    validateFloorConflict(rule, ctx);
   })
   .transform(({ severity_floor, severityFloor, ...rest }) => {
     const floor = normaliseFloor(severityFloor, severity_floor);
@@ -144,10 +164,11 @@ function loadBundledPresetYaml(relativePath: string): PresetDefinition {
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.rules)) {
       throw new Error(`Invalid preset YAML in ${relativePath}: missing 'rules' array`);
     }
+    const hasExtends = raw.extends !== undefined;
     return {
       ...(typeof raw.preset === "string" ? { preset: raw.preset } : {}),
-      ...(raw.extends !== undefined ? { extends: raw.extends as string | string[] } : {}),
-      rules: raw.rules.map((r) => validateRule(r)),
+      ...(hasExtends ? { extends: raw.extends as string | string[] } : {}),
+      rules: raw.rules.map((r) => (hasExtends ? (RuleOverrideSchema.parse(r) as RuleOverride) : validateRule(r))),
     };
   } catch (err) {
     throw new Error(
@@ -207,10 +228,15 @@ function normaliseExtendsList(
     return [rawExtends];
   }
   if (Array.isArray(rawExtends)) {
+    const seen = new Set<string>();
     for (const item of rawExtends) {
       if (typeof item !== "string" || item.trim() === "") {
         throw configError(configPath, "Invalid 'extends': every preset entry must be a non-empty string.");
       }
+      if (seen.has(item)) {
+        throw configError(configPath, `Duplicate preset "${item}" in 'extends'.`);
+      }
+      seen.add(item);
     }
     return [...rawExtends];
   }
