@@ -1,0 +1,306 @@
+import { describe, it, expect } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const repoRoot = path.resolve(import.meta.dirname, "..");
+const gateDir = path.join(repoRoot, "packages/lint-packs/templates/gate");
+const gateScript = path.join(gateDir, "perfgym_gate.py");
+const tsPackDir = path.join(repoRoot, "packages/lint-packs/typescript");
+const pyPackDir = path.join(repoRoot, "packages/lint-packs/python");
+
+function hasRuff(): boolean {
+  const direct = spawnSync("ruff", ["--version"], { encoding: "utf8", timeout: 5000 });
+  if (direct.status === 0) return true;
+  const uvx = spawnSync("uvx", ["ruff", "--version"], { encoding: "utf8", timeout: 10000 });
+  return uvx.status === 0;
+}
+
+function initGitProject(dir: string): void {
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["config", "user.email", "test@perfgym.local"], { cwd: dir });
+  execFileSync("git", ["config", "user.name", "PerfGym Test"], { cwd: dir });
+}
+
+function commitAll(dir: string, message: string): void {
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir });
+}
+
+function runGateCli(dir: string, extraArgs: string[] = []) {
+  return spawnSync("python3", [path.join(dir, "perfgym_gate.py"), "--root", dir, "--format", "json", ...extraArgs], {
+    encoding: "utf8",
+    timeout: 20000,
+  });
+}
+
+describe("Generic gate engine & templates (#121)", () => {
+  const ruffAvailable = hasRuff();
+
+  it("includes shims, pre-commit template, GitHub workflow template, and README", () => {
+    expect(existsSync(path.join(gateDir, "perfgym_gate.py"))).toBe(true);
+    expect(existsSync(path.join(gateDir, "perfgym.toml.tmpl"))).toBe(true);
+    expect(existsSync(path.join(gateDir, "shims/gate.sh"))).toBe(true);
+    expect(existsSync(path.join(gateDir, "shims/gate-ts.sh"))).toBe(true);
+    expect(existsSync(path.join(gateDir, "shims/gate-py.sh"))).toBe(true);
+    expect(existsSync(path.join(gateDir, ".pre-commit-config.yaml.tmpl"))).toBe(true);
+    expect(existsSync(path.join(gateDir, "ci-gate.yml.tmpl"))).toBe(true);
+    expect(readFileSync(path.join(gateDir, "README.md"), "utf8")).toContain("Exit Code");
+  });
+
+  it("exits 0 on clean sample project via shim, exits 1 on bad code & lowered floor, exits 2 on misconfiguration", () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-gate-e2e-"));
+    try {
+      initGitProject(tmpDir);
+      mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+      mkdirSync(path.join(tmpDir, "scripts"), { recursive: true });
+
+      cpSync(gateScript, path.join(tmpDir, "perfgym_gate.py"));
+      cpSync(path.join(gateDir, "shims/gate.sh"), path.join(tmpDir, "scripts/gate.sh"));
+      cpSync(path.join(tsPackDir, "sgconfig.yml"), path.join(tmpDir, "sgconfig.yml"));
+      cpSync(path.join(tsPackDir, "rules"), path.join(tmpDir, "rules"), { recursive: true });
+      cpSync(path.join(pyPackDir, "ast_guards.py"), path.join(tmpDir, "ast_guards.py"));
+
+      writeFileSync(
+        path.join(tmpDir, "perfgym.toml"),
+        [
+          "[floors]",
+          "min_score = 90",
+          "",
+          "[[steps]]",
+          'name = "ts-ast"',
+          'kind = "ast-grep"',
+          'config = "sgconfig.yml"',
+          'paths = ["src"]',
+          "",
+          "[[steps]]",
+          'name = "py-guards"',
+          'kind = "python-ast"',
+          'script = "ast_guards.py"',
+          'paths = ["src"]',
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(path.join(tmpDir, "src/clean.ts"), "export const ok = (x: number): number => x + 1;\n");
+      writeFileSync(path.join(tmpDir, "src/clean.py"), "def ok(x: int) -> int:\n    return x + 1\n");
+      commitAll(tmpDir, "initial clean commit");
+
+      // 1. Green via thin shim
+      const shimRun = spawnSync("bash", [path.join(tmpDir, "scripts/gate.sh"), "--format", "json"], {
+        encoding: "utf8",
+        timeout: 20000,
+      });
+      expect(shimRun.status).toBe(0);
+      expect((JSON.parse(shimRun.stdout) as { passed: boolean }).passed).toBe(true);
+
+      // 2. Seeded bad TS + Python code -> exit 1
+      writeFileSync(path.join(tmpDir, "src/clean.ts"), "export let badGlobal = 1;\n");
+      writeFileSync(path.join(tmpDir, "src/clean.py"), "def bad(session):\n    session.commit()\n");
+      const badRun = runGateCli(tmpDir);
+      expect(badRun.status).toBe(1);
+      const badReport = JSON.parse(badRun.stdout) as { passed: boolean; steps: Array<{ passed: boolean }> };
+      expect(badReport.passed).toBe(false);
+      expect(badReport.steps.every((s) => !s.passed)).toBe(true);
+
+      // Restore clean code, then lower floor -> exit 1
+      writeFileSync(path.join(tmpDir, "src/clean.ts"), "export const ok = (x: number): number => x + 1;\n");
+      writeFileSync(path.join(tmpDir, "src/clean.py"), "def ok(x: int) -> int:\n    return x + 1\n");
+      writeFileSync(
+        path.join(tmpDir, "perfgym.toml"),
+        readFileSync(path.join(tmpDir, "perfgym.toml"), "utf8").replace("min_score = 90", "min_score = 85"),
+      );
+      const floorRun = runGateCli(tmpDir);
+      expect(floorRun.status).toBe(1);
+      const floorReport = JSON.parse(floorRun.stdout) as { floor_errors: string[] };
+      expect(floorReport.floor_errors[0]).toContain("min_score");
+
+      // 3. Misconfigurations -> exit 2
+      const missingCfg = runGateCli(tmpDir, ["--config", "missing.toml"]);
+      expect(missingCfg.status).toBe(2);
+
+      writeFileSync(path.join(tmpDir, "broken.toml"), "invalid = [unclosed\n");
+      const badToml = runGateCli(tmpDir, ["--config", "broken.toml"]);
+      expect(badToml.status).toBe(2);
+
+      writeFileSync(
+        path.join(tmpDir, "bad-kind.toml"),
+        '[[steps]]\nname = "x"\nkind = "unknown-kind"\n',
+      );
+      const badKind = runGateCli(tmpDir, ["--config", "bad-kind.toml"]);
+      expect(badKind.status).toBe(2);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!ruffAvailable)("supports changed-lines Ruff mode and external floors_file monotonic check", () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-gate-ruff-"));
+    try {
+      initGitProject(tmpDir);
+      mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+      cpSync(gateScript, path.join(tmpDir, "perfgym_gate.py"));
+      cpSync(path.join(pyPackDir, "ruff.base.toml"), path.join(tmpDir, "ruff.base.toml"));
+
+      writeFileSync(path.join(tmpDir, "floors.json"), JSON.stringify({ min_coverage: 80 }, null, 2));
+      writeFileSync(
+        path.join(tmpDir, "perfgym.toml"),
+        [
+          "[gate]",
+          'floors_file = "floors.json"',
+          "",
+          "[[steps]]",
+          'name = "ruff-changed"',
+          'kind = "ruff"',
+          'config = "ruff.base.toml"',
+          'paths = ["src"]',
+          "changed_lines_only = true",
+          "",
+        ].join("\n"),
+      );
+      // Pre-existing unused import on line 1 committed in HEAD
+      writeFileSync(
+        path.join(tmpDir, "src/legacy.py"),
+        "import json\n\n\ndef add(a: int, b: int) -> int:\n    return a + b\n",
+      );
+      commitAll(tmpDir, "baseline with legacy issue");
+
+      // Edit line 5 cleanly -> legacy line 1 must NOT fail changed-lines Ruff mode
+      writeFileSync(
+        path.join(tmpDir, "src/legacy.py"),
+        "import json\n\n\ndef add(a: int, b: int) -> int:\n    return a + b + 0\n",
+      );
+      const cleanChange = runGateCli(tmpDir);
+      expect(cleanChange.status).toBe(0);
+
+      // Introduce an issue on a changed line -> MUST fail with exit 1
+      writeFileSync(
+        path.join(tmpDir, "src/legacy.py"),
+        "import json\n\n\ndef add(a: int, b: int) -> object:\n    return eval('1')\n",
+      );
+      const dirtyChange = runGateCli(tmpDir);
+      expect(dirtyChange.status).toBe(1);
+
+      // Fix code, then lower floor in external floors.json -> MUST fail with exit 1
+      writeFileSync(
+        path.join(tmpDir, "src/legacy.py"),
+        "import json\n\n\ndef add(a: int, b: int) -> int:\n    return a + b\n",
+      );
+      writeFileSync(path.join(tmpDir, "floors.json"), JSON.stringify({ min_coverage: 75 }, null, 2));
+      const loweredExt = runGateCli(tmpDir);
+      expect(loweredExt.status).toBe(1);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("catches deleted [floors]/floors_file, normalises ./perfgym.toml, rejects invalid --base-ref with exit 2, and works in subdir --root", () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-gate-edge-"));
+    try {
+      initGitProject(tmpDir);
+      const pkgDir = path.join(tmpDir, "packages/svc");
+      mkdirSync(path.join(pkgDir, "src"), { recursive: true });
+      cpSync(gateScript, path.join(pkgDir, "perfgym_gate.py"));
+      cpSync(path.join(pyPackDir, "ast_guards.py"), path.join(pkgDir, "ast_guards.py"));
+      writeFileSync(path.join(pkgDir, "floors.json"), JSON.stringify({ min_coverage: 80 }));
+      writeFileSync(
+        path.join(pkgDir, "perfgym.toml"),
+        [
+          "[gate]",
+          'floors_file = "floors.json"',
+          "",
+          "[floors]",
+          "min_score = 95",
+          "",
+          "[[steps]]",
+          'name = "py-guards"',
+          'kind = "python-ast"',
+          'script = "ast_guards.py"',
+          'paths = ["src"]',
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(path.join(pkgDir, "src/app.py"), "def ok() -> int:\n    return 1\n");
+      commitAll(tmpDir, "monorepo pkg clean");
+
+      // Normalised ./perfgym.toml works cleanly
+      const cleanRel = spawnSync(
+        "python3",
+        [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--config", "./perfgym.toml", "--format", "json"],
+        { encoding: "utf8" },
+      );
+      expect(cleanRel.status).toBe(0);
+
+      // Removing [floors] and gate.floors_file must still fail monotonic check (exit 1)
+      writeFileSync(
+        path.join(pkgDir, "perfgym.toml"),
+        ['[[steps]]', 'name = "py-guards"', 'kind = "python-ast"', 'script = "ast_guards.py"', 'paths = ["src"]'].join("\n") + "\n",
+      );
+      const removedFloors = spawnSync(
+        "python3",
+        [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--config", "./perfgym.toml", "--format", "json"],
+        { encoding: "utf8" },
+      );
+      expect(removedFloors.status).toBe(1);
+      const remJson = JSON.parse(removedFloors.stdout) as { floor_errors: string[] };
+      expect(remJson.floor_errors.some((e) => e.includes("min_score"))).toBe(true);
+      expect(remJson.floor_errors.some((e) => e.includes("min_coverage"))).toBe(true);
+
+
+      // Invalid explicit --base-ref even without changed_lines_only Ruff step must exit 2
+      const badFloorRef = spawnSync(
+        "python3",
+        [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--base-ref", "origin/missing-ref", "--format", "json"],
+        { encoding: "utf8" },
+      );
+      expect(badFloorRef.status).toBe(2);
+
+      // Dotfile floors_file (.floors.json) preserves leading dot during git show
+      writeFileSync(path.join(pkgDir, ".floors.json"), JSON.stringify({ min_dot: 70 }));
+      writeFileSync(
+        path.join(pkgDir, "perfgym.toml"),
+        [
+          "[gate]",
+          'floors_file = ".floors.json"',
+          "[[steps]]",
+          'name = "py-guards"',
+          'kind = "python-ast"',
+          'script = "ast_guards.py"',
+          'paths = ["src"]',
+        ].join("\n") + "\n",
+      );
+      commitAll(tmpDir, "commit dotfile floors");
+      writeFileSync(path.join(pkgDir, ".floors.json"), JSON.stringify({ min_dot: 60 }));
+      const dotLowered = spawnSync(
+        "python3",
+        [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--format", "json"],
+        { encoding: "utf8" },
+      );
+      expect(dotLowered.status).toBe(1);
+
+      // Missing --base-ref with changed_lines_only Ruff step exits 2 (not silent 0)
+      if (ruffAvailable) {
+        cpSync(path.join(pyPackDir, "ruff.base.toml"), path.join(pkgDir, "ruff.base.toml"));
+        writeFileSync(
+          path.join(pkgDir, "perfgym.toml"),
+          [
+            "[[steps]]",
+            'name = "ruff"',
+            'kind = "ruff"',
+            'config = "ruff.base.toml"',
+            'paths = ["src"]',
+            "changed_lines_only = true",
+          ].join("\n") + "\n",
+        );
+        const badRef = spawnSync(
+          "python3",
+          [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--base-ref", "origin/nonexistent", "--format", "json"],
+          { encoding: "utf8" },
+        );
+        expect(badRef.status).toBe(2);
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
