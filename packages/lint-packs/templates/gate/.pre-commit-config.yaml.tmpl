@@ -1,0 +1,8 @@
+repos:
+  - repo: local
+    hooks:
+      - id: perfgym-gate
+        name: PerfGym lint & floor gate
+        entry: ./scripts/gate.sh
+        language: system
+        pass_filenames: false

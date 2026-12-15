@@ -1,0 +1,30 @@
+# PerfGym Generic Gate Configuration (`perfgym.toml`)
+
+[gate]
+# Optional external floors file (TOML or JSON); merged with [floors] below.
+# floors_file = "perfgym-floors.toml"
+
+[floors]
+# Monotonic floors compared against committed git HEAD.
+# Lowering any floor below HEAD fails the gate with exit code 1.
+min_test_pass_rate = 100
+min_lint_coverage = 80
+
+[[steps]]
+name = "ts-ast-grep"
+kind = "ast-grep"
+config = "sgconfig.yml"
+paths = ["src"]
+
+[[steps]]
+name = "py-ruff-changed"
+kind = "ruff"
+config = "ruff.base.toml"
+paths = ["src"]
+changed_lines_only = true
+
+[[steps]]
+name = "py-ast-guards"
+kind = "python-ast"
+script = "ast_guards.py"
+paths = ["src"]
