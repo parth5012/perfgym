@@ -421,7 +421,48 @@ metrics:
     expect(() => new McpServerCoordinator({ rootDir: tempDir })).toThrow(ConfigError);
     const res = await runLintCommand({ cwd: tempDir, format: "json" });
     expect(res.failed).toBe(true);
-    expect(res.exitCode).toBe(1);
+    expect(res.exitCode).toBe(2);
     expect(res.text).toContain("ConfigError");
+  });
+
+  it("rejects inherited Object keys as unknown presets and preserves state on updateConfig failure", async () => {
+    for (const key of ["constructor", "toString", "__proto__"]) {
+      let caught: unknown;
+      try {
+        resolveRules({ extends: [key] });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ConfigError);
+      expect((caught as ConfigError).reason).toBe("invalid");
+    }
+
+    fs.mkdirSync(path.join(tempDir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(tempDir, "src/index.ts"), "export const x = (1 as any);\n", "utf8");
+    const driver = new InMemorySandboxDriver({
+      allowedGlobs: ["src/**/*"],
+      initialFiles: { "src/index.ts": "export const x = (1 as any);\n" },
+    });
+    const validConfig: PerfGymConfig = {
+      version: "1.0",
+      target: { name: "atomic-update", language: "typescript", files: ["src/**/*.ts"] },
+      extends: ["perfgym:typescript-perf"],
+      invariants: { command: "node -e 'process.exit(0)'" },
+      metrics: [{ name: "latency", command: "node -e 'console.log(1)'", goal: "minimize", weight: 1 }],
+    };
+    const coordinator = new McpServerCoordinator({ rootDir: tempDir, config: validConfig, driver });
+
+    expect(() =>
+      coordinator.updateConfig({
+        ...validConfig,
+        invariants: { command: "node -e 'process.exit(1)'" },
+        extends: ["perfgym:typo"],
+      }),
+    ).toThrow(ConfigError);
+
+    const testOutcome = await coordinator.handleTest({});
+    expect(testOutcome.passed).toBe(true);
+    const lintOutcome = await coordinator.handleLint({ files: ["src/index.ts"] });
+    expect(lintOutcome.disqualified).toBe(true);
   });
 });

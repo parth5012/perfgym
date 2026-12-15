@@ -257,13 +257,18 @@ export class McpServerCoordinator {
   }
 
   public updateConfig(newConfig: PerfGymConfig): void {
-    this.config = newConfig;
-    this.executor = resolveCommandExecutor({
+    const nextExecutor = resolveCommandExecutor({
       backend: newConfig.sandbox?.commandBackend ?? newConfig.sandbox?.command_backend,
     });
-    this.typecheckGate = new TypecheckGate(undefined, this.executor);
-    this.astLinter = new AstLinterEngine(resolveConfigRules(this.config), this.rootDir, this.executor);
-    this.pipeline = new EvaluationPipeline(this.config, this.astLinter, this.typecheckGate, this.executor);
+    const nextTypecheckGate = new TypecheckGate(undefined, nextExecutor);
+    const nextAstLinter = new AstLinterEngine(resolveConfigRules(newConfig), this.rootDir, nextExecutor);
+    const nextPipeline = new EvaluationPipeline(newConfig, nextAstLinter, nextTypecheckGate, nextExecutor);
+
+    this.config = newConfig;
+    this.executor = nextExecutor;
+    this.typecheckGate = nextTypecheckGate;
+    this.astLinter = nextAstLinter;
+    this.pipeline = nextPipeline;
   }
 
   public getWorkingDir(): string {

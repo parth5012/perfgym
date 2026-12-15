@@ -28,7 +28,7 @@ import {
   type OutputFormat,
 } from "../../../core/src/index.js";
 import { GitWorktreeDriver } from "../../../core/src/sandbox/git-worktree-driver.js";
-import { loadConfig } from "../engine.js";
+import { loadConfig, exitCodeForError } from "../engine.js";
 import {
   McpServerCoordinator,
   type RollbackOutcome,
@@ -115,7 +115,7 @@ const createCoordinator = (root: string): McpServerCoordinator =>
 /** Render a thrown error through the shared OutputFormatter seam. */
 const failure = (format: OutputFormat, error: unknown): LifecycleCommandResult => ({
   text: createFormatter(format).formatError(error),
-  exitCode: 1,
+  exitCode: error instanceof ConfigError ? exitCodeForError(error) : 1,
   failed: true,
 });
 

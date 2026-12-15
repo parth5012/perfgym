@@ -366,7 +366,7 @@ export function resolveRules(options: ResolveRulesOptions = {}): AstRule[] {
       return;
     }
 
-    const preset = registry[presetName];
+    const preset = Object.hasOwn(registry, presetName) ? registry[presetName] : undefined;
     if (!preset) {
       throw configError(
         configPath,

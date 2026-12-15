@@ -189,3 +189,16 @@
 * **Problem**: Storing `.usage.json` inside `.perfgym/worktrees/` causes naive `fs.readdirSync(worktreesDir)` assertions in lifecycle tests to count the metadata file as a worktree directory. Furthermore, if a stale worktree for the current `runId` exists from an aborted run or crash, shielding `runId` from eviction before cleaning up the stale directory causes `totalSizeBytes` to count the stale directory, prematurely triggering `WorktreeDiskBudgetExceededError`.
 * **Solution**: Always filter entries in `worktreesDir` (`!entry.startsWith(".")` and `isDirectory()`). Clean up any stale worktree directory for the current `runId` *before* loading `DiskBudgetManager` and evaluating pre-flight LRU eviction.
 
+### 44. Shipped Package Declarations Must Not Expose Workspace Aliases or Missing `@types/node`
+* **Problem**: Emitting `.d.ts` files with `@perfgym/*` tsconfig path aliases, keeping `skipLibCheck: true` + repo `typeRoots` in consumer smoke checks, or leaving `@types/node` only in `devDependencies` hides `Cannot find namespace 'NodeJS'` / `Cannot find module '@perfgym/core'` errors in real npm consumers.
+* **Solution**: Use relative `.js` imports between bundled workspace packages, ship runtime assets (e.g. `dist/defaults/`) in `files`, include `@types/node` in `dependencies` when Node globals/streams appear in public `.d.ts` exports, and verify with `skipLibCheck: false` and zero repo `typeRoots` in `scripts/smoke-pack.mjs`.
+
+### 45. Prototype Keys, Atomic `updateConfig`, and Distinguishing Missing vs Invalid `ConfigError`
+* **Problem**: Plain-object preset lookups (`registry[name]`) accept `"constructor"`/`"toString"` as truthy functions; mutating coordinator fields before `resolveConfigRules()` leaves mixed state on invalid configs; catching all `ConfigError` instances silently hides malformed `.perfgym.yaml` / floor violations; and hardcoding `exitCode: 1` breaks the documented `exitCode: 2` contract for `ConfigError` in lifecycle CLI commands.
+* **Solution**: Check `Object.hasOwn(registry, name)`, construct all replacement dependencies in locals inside `updateConfig` before assigning `this.*`, only fall back when `err instanceof ConfigError && err.reason === "missing"`, wrap `McpServerCoordinator` construction inside `tools/call`'s `renderToolError` boundary, and map `ConfigError` through `exitCodeForError(error)`.
+
+### 46. Self-Dogfood Metrics Inside Candidate Worktrees Need Self-Contained Builds
+* **Problem**: Measuring a static `dist/cli.js` works on CI (which ran `pnpm build` in the root checkout) but fails inside candidate optimization worktrees where `gitignored` `dist/` does not exist, and snake_case YAML `invariants.timeout_ms` was silently dropped if `loadConfig()` only checked camelCase `timeoutMs`.
+* **Solution**: Build the candidate bundle from the worktree source into an isolated temp `outDir` before measuring byte size, normalize `invariants.timeout_ms` -> `timeoutMs` in `loadConfig()`, and forward `benchmark.warmupIterations` in `runCiCommand()`.
+
+
