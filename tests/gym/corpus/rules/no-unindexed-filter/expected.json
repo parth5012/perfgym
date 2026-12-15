@@ -1,0 +1,23 @@
+{
+  "ruleId": "no-unindexed-filter",
+  "pack": "p1_ts",
+  "engine": "perfgym-linter",
+  "good": [
+    "good/p1_ts/perf_clean.ts",
+    "good/p1_ts/ts-empty-catch.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/no-unindexed-filter.ts",
+      "ruleId": "no-unindexed-filter",
+      "line": 2
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/no-unindexed-filter.ts",
+      "ruleId": "no-unindexed-filter",
+      "line": 4
+    }
+  ]
+}

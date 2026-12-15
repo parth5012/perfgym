@@ -1,0 +1,44 @@
+{
+  "ruleId": "ruff-base",
+  "pack": "p1_py",
+  "engine": "ruff",
+  "good": [
+    "good/p1_py/db/session.py",
+    "good/p1_py/config/settings.py",
+    "good/p1_py/clean_service.py"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_py/payload_route.py",
+      "ruleId": "F401",
+      "line": 3
+    },
+    {
+      "file": "bad/p1_py/payload_route.py",
+      "ruleId": "B006",
+      "line": 6
+    },
+    {
+      "file": "bad/p1_py/payload_route.py",
+      "ruleId": "S307",
+      "line": 8
+    },
+    {
+      "file": "bad/p1_py/payload_route.py",
+      "ruleId": "S110",
+      "line": 9
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_py/ruff_edge.py",
+      "ruleId": "TRY003",
+      "line": 6
+    },
+    {
+      "file": "edge/p1_py/ruff_edge.py",
+      "ruleId": "EM101",
+      "line": 6
+    }
+  ]
+}

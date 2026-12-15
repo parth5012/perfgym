@@ -1,0 +1,50 @@
+{
+  "version": "1.0",
+  "locationMatch": "file+ruleId+line(1-based)",
+  "packs": {
+    "p1_ts": [
+      "ts-single-owner",
+      "ts-env-read",
+      "ts-hooks-in-callback",
+      "ts-empty-catch",
+      "ts-raw-fetch",
+      "no-await-in-loops",
+      "no-fetch-in-loop",
+      "no-sync-methods",
+      "no-unindexed-filter",
+      "no-ts-ignore",
+      "no-ts-nocheck",
+      "no-any-cast",
+      "no-dynamic-eval",
+      "no-function-constructor",
+      "no-await-in-loops-let"
+    ],
+    "p1_py": [
+      "py-commit-outside-owner",
+      "py-db-call-in-loop",
+      "py-env-access",
+      "ruff-base"
+    ]
+  },
+  "rules": [
+    "ts-single-owner",
+    "ts-env-read",
+    "ts-hooks-in-callback",
+    "ts-empty-catch",
+    "ts-raw-fetch",
+    "no-await-in-loops",
+    "no-fetch-in-loop",
+    "no-sync-methods",
+    "no-unindexed-filter",
+    "no-ts-ignore",
+    "no-ts-nocheck",
+    "no-any-cast",
+    "no-dynamic-eval",
+    "no-function-constructor",
+    "py-commit-outside-owner",
+    "py-db-call-in-loop",
+    "py-env-access",
+    "ruff-base",
+    "no-await-in-loops-let"
+  ]
+}

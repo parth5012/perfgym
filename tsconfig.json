@@ -51,6 +51,7 @@
   "exclude": [
     "packages/lint-packs/**",
     "dist",
-    "node_modules"
+    "node_modules",
+    "tests/gym/corpus/**"
   ]
 }

@@ -1,0 +1,24 @@
+{
+  "ruleId": "py-db-call-in-loop",
+  "pack": "p1_py",
+  "engine": "python-ast",
+  "good": [
+    "good/p1_py/db/session.py",
+    "good/p1_py/config/settings.py",
+    "good/p1_py/clean_service.py"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_py/unbounded_all.py",
+      "ruleId": "py-db-call-in-loop",
+      "line": 11
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_py/db_loop_edge.py",
+      "ruleId": "py-db-call-in-loop",
+      "line": 10
+    }
+  ]
+}

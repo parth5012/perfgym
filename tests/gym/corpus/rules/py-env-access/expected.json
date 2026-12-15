@@ -1,0 +1,24 @@
+{
+  "ruleId": "py-env-access",
+  "pack": "p1_py",
+  "engine": "python-ast",
+  "good": [
+    "good/p1_py/db/session.py",
+    "good/p1_py/config/settings.py",
+    "good/p1_py/clean_service.py"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_py/env_leak.py",
+      "ruleId": "py-env-access",
+      "line": 9
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_py/env_alias_edge.py",
+      "ruleId": "py-env-access",
+      "line": 9
+    }
+  ]
+}

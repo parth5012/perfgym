@@ -1,0 +1,23 @@
+{
+  "ruleId": "no-function-constructor",
+  "pack": "p1_ts",
+  "engine": "perfgym-linter",
+  "good": [
+    "good/p1_ts/perf_clean.ts",
+    "good/p1_ts/ts-empty-catch.ts"
+  ],
+  "bad": [
+    {
+      "file": "bad/p1_ts/anti-cheat.ts",
+      "ruleId": "no-function-constructor",
+      "line": 5
+    }
+  ],
+  "edge": [
+    {
+      "file": "edge/p1_ts/no-function-constructor.ts",
+      "ruleId": "no-function-constructor",
+      "line": 3
+    }
+  ]
+}
