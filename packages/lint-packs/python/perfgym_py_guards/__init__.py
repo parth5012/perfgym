@@ -11,8 +11,17 @@ from ._ruff_pin import RUFF_CONSTRAINT, RUFF_REQUIRED_VERSION, RUFF_VERSION
 _PACK_ROOT = Path(__file__).resolve().parent.parent
 
 try:  # installed wheel: ``ast_guards.py`` ships as a top-level module
-    import ast_guards as _MOD
-except ImportError:  # source checkout: load the sibling script by path
+    from ast_guards import (
+        GuardViolation,
+        check_commit_outside_owner,
+        check_db_call_in_loop,
+        check_env_access,
+        main,
+        scan_file,
+        scan_paths,
+        scan_source,
+    )
+except ImportError:  # source checkout or a shadowing module: load the shipped script by path
     _GUARDS_PATH = _PACK_ROOT / "ast_guards.py"
     _SPEC = importlib.util.spec_from_file_location("_perfgym_ast_guards", _GUARDS_PATH)
     if _SPEC is None or _SPEC.loader is None:
@@ -22,14 +31,14 @@ except ImportError:  # source checkout: load the sibling script by path
     sys.modules[_SPEC.name] = _MOD
     _SPEC.loader.exec_module(_MOD)
 
-GuardViolation = _MOD.GuardViolation
-check_commit_outside_owner = _MOD.check_commit_outside_owner
-check_db_call_in_loop = _MOD.check_db_call_in_loop
-check_env_access = _MOD.check_env_access
-scan_source = _MOD.scan_source
-scan_file = _MOD.scan_file
-scan_paths = _MOD.scan_paths
-main = _MOD.main
+    GuardViolation = _MOD.GuardViolation
+    check_commit_outside_owner = _MOD.check_commit_outside_owner
+    check_db_call_in_loop = _MOD.check_db_call_in_loop
+    check_env_access = _MOD.check_env_access
+    scan_source = _MOD.scan_source
+    scan_file = _MOD.scan_file
+    scan_paths = _MOD.scan_paths
+    main = _MOD.main
 
 
 def ruff_base_path() -> Path:
