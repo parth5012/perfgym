@@ -60,4 +60,12 @@ describe("Consumer packaging contract (Ticket #112)", () => {
     expect(out).toContain("perfgym");
     expect(out).toContain("ci");
   });
+
+  it("ships the init scaffold templates under dist/lint-packs when dist is built", () => {
+    if (!existsSync(path.join(repoRoot, "dist", "cli.js"))) return;
+    const distPacks = path.join(repoRoot, "dist", "lint-packs");
+    expect(existsSync(path.join(distPacks, "typescript", "manifest.json"))).toBe(true);
+    expect(existsSync(path.join(distPacks, "python", "manifest.json"))).toBe(true);
+    expect(existsSync(path.join(distPacks, "templates", "gate", "perfgym_gate.py"))).toBe(true);
+  });
 });

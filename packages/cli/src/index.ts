@@ -32,6 +32,7 @@ import {
   runEffect,
   exitCodeForError,
   renderStructuredError,
+  type InitStack,
 } from "./engine.js";
 import { runOptimizationLoop } from "./commands/run.js";
 import { runComponentCommand } from "./commands/component.js";
@@ -158,9 +159,14 @@ program
   .command("init")
   .description("Initialize a .perfgym.yaml configuration file in current repository")
   .option("-f, --force", "Overwrite existing configuration if present", false)
+  .option(
+    "--stack <stack>",
+    "Also scaffold the lint packs, gate and .perfgym/manifest.toml for a stack (typescript|python|fullstack|auto)",
+  )
+  .option("--dry-run", "Print the write plan without touching disk", false)
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
-  .action((options: { force?: boolean } & OutputOptions) => {
+  .action((options: { force?: boolean; stack?: string; dryRun?: boolean } & OutputOptions) => {
     let formatter: OutputFormatter;
     try {
       formatter = resolveFormatter(options);
@@ -173,7 +179,11 @@ program
 
     try {
       applyColorPolicy(formatter, options);
-      const res = runInit({ force: options.force });
+      const res = runInit({
+        force: options.force,
+        dryRun: options.dryRun,
+        ...(options.stack === undefined ? {} : { stack: options.stack as InitStack | "auto" }),
+      });
 
       if (formatter.format === "json") {
         write(
@@ -185,6 +195,10 @@ program
                 message: res.message,
                 configPath: res.configPath,
                 config: res.config ?? null,
+                ...(res.stack === undefined ? {} : { stack: res.stack }),
+                ...(res.dryRun ? { dryRun: true } : {}),
+                ...(res.manifestPath === undefined ? {} : { manifestPath: res.manifestPath }),
+                ...(res.files === undefined ? {} : { files: res.files }),
               },
               null,
               2,
@@ -194,15 +208,25 @@ program
         );
       } else {
         const summary = [
-          "### ✨ PerfGym Configuration",
+          `### ${res.dryRun ? "🔍 PerfGym Init (dry run)" : "✨ PerfGym Configuration"}`,
           "",
-          `- **Status:** ${res.success ? "✅ Created" : "⚠️ Skipped"}`,
+          `- **Status:** ${res.success ? (res.dryRun ? "✅ Planned" : "✅ Created") : "⚠️ Skipped"}`,
           `- **Config:** \`${res.configPath}\``,
+          ...(res.stack === undefined ? [] : [`- **Stack:** \`${res.stack}\``]),
+          ...(res.manifestPath === undefined ? [] : [`- **Manifest:** \`${res.manifestPath}\``]),
           ...(res.config === undefined
             ? []
             : [
                 `- **Target:** \`${res.config.target.name}\` (${res.config.target.language})`,
                 `- **Metrics:** ${res.config.metrics.map((metric) => `\`${metric.name}\``).join(", ")}`,
+              ]),
+          ...(res.files === undefined || res.files.length === 0
+            ? []
+            : [
+                "",
+                "| File | Action |",
+                "| --- | --- |",
+                ...res.files.map((file) => `| \`${file.path}\` | ${file.action} |`),
               ]),
           "",
           res.message,

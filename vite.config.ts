@@ -28,8 +28,26 @@ function copyLinterDefaultsPlugin(): Plugin {
   };
 }
 
+/**
+ * `perfgym init --stack ...` reads its pack/gate templates at runtime, so the
+ * single source of truth (`packages/lint-packs/`) must ride along in `dist/`.
+ */
+function copyLintPacksPlugin(): Plugin {
+  return {
+    name: "perfgym-copy-lint-packs",
+    writeBundle() {
+      const srcPacks = resolve(__dirname, "packages/lint-packs");
+      const distPacks = resolve(__dirname, "dist/lint-packs");
+      if (!existsSync(srcPacks)) {
+        this.error(`Missing lint packs directory: ${srcPacks}`);
+      }
+      cpSync(srcPacks, distPacks, { recursive: true });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [copyLinterDefaultsPlugin()],
+  plugins: [copyLinterDefaultsPlugin(), copyLintPacksPlugin()],
   resolve: {
     alias: {
       "@perfgym/core/bench": resolve(__dirname, "packages/core/src/bench/blackhole.ts"),

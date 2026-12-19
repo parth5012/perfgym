@@ -63,6 +63,15 @@ Current AI coding tools write syntax that works, but they lack a **continuous, d
 npx perfgym init
 ```
 
+To also scaffold the lint packs, the generic gate and a `.perfgym/manifest.toml` (pack versions + per-file checksums), pass a stack — or let PerfGym detect it:
+
+```bash
+npx perfgym init --stack auto                  # package.json -> typescript, pyproject.toml -> python, both -> fullstack
+npx perfgym init --stack typescript --dry-run   # print the exact write plan, touch nothing
+```
+
+Re-running is safe: identical files are skipped, and differing pack files are refused unless `--force` (an existing `.perfgym.yaml` is never clobbered without `--force`).
+
 This creates `.perfgym.yaml`:
 
 ```yaml

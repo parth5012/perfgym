@@ -167,7 +167,7 @@ Where:
 ## 3. CLI Command Specification
 
 ### `perfgym init`
-Generates a starter `.perfgym.yaml` with language detection.
+Generates a starter `.perfgym.yaml` with language detection. With `--stack <typescript|python|fullstack|auto>` it also scaffolds the Phase 1 lint packs, the generic gate (`perfgym.toml`, `perfgym_gate.py`, `scripts/gate-*.sh`) and `.perfgym/manifest.toml` (pack versions, pins, sha256 checksums); `--dry-run` prints the write plan without touching disk.
 
 ### `perfgym baseline`
 Runs the target test suite and benchmark command to record baseline scores. Stores state in `.perfgym/state.json`.
