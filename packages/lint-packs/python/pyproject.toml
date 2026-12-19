@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "perfgym-py"
+version = "0.1.0"
+description = "PerfGym Python lint pack: shared Ruff base config and stdlib AST guard helpers."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Parth" }]
+keywords = ["perfgym", "lint", "ruff", "ast", "guards"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/parth5012/perfgym"
+Repository = "https://github.com/parth5012/perfgym"
+Issues = "https://github.com/parth5012/perfgym"
+
+[project.scripts]
+perfgym-py-guards = "perfgym_py_guards:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["perfgym_py_guards"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"ast_guards.py" = "ast_guards.py"
+"ruff.base.toml" = "perfgym_py_guards/ruff.base.toml"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "ast_guards.py",
+  "manifest.json",
+  "perfgym_py_guards",
+  "pyproject.toml",
+  "README.md",
+  "ruff.base.toml",
+  "scripts",
+]

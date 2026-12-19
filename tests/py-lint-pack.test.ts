@@ -14,6 +14,17 @@ function resolveRuffRunner(): { cmd: string; prefix: string[] } | null {
   return null;
 }
 
+/** Windows has no `python3` shim; prefer it when present and fall back to `python`. */
+function resolvePython(): string {
+  for (const candidate of ["python3", "python"]) {
+    const probe = spawnSync(candidate, ["--version"], { encoding: "utf8", timeout: 5000 });
+    if (probe.status === 0) return candidate;
+  }
+  throw new Error("Python interpreter not found (tried python3, python)");
+}
+
+const pythonBin = resolvePython();
+
 describe("Python lint pack (perfgym:python-lint)", () => {
   it("documents stable rule IDs, select-set rationale, and engine choice across manifest and README", () => {
     const manifest = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8")) as {
@@ -44,7 +55,7 @@ describe("Python lint pack (perfgym:python-lint)", () => {
       `data = tomllib.loads(pathlib.Path(${JSON.stringify(path.join(packDir, "ruff.base.toml"))}).read_text())`,
       "print(json.dumps(data))",
     ].join("\n");
-    const parsed = JSON.parse(execFileSync("python3", ["-c", script], { encoding: "utf8" })) as {
+    const parsed = JSON.parse(execFileSync(pythonBin, ["-c", script], { encoding: "utf8" })) as {
       lint: { select: string[]; ignore: string[] };
     };
     for (const code of ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "C901", "TRY", "EM", "PGH"]) {
@@ -58,14 +69,14 @@ describe("Python lint pack (perfgym:python-lint)", () => {
 
   it("AST guard library passes good samples and catches commit-outside-owner, db-call-in-loop, env-access", () => {
     const goodOut = execFileSync(
-      "python3",
+      pythonBin,
       [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "samples/good")],
       { encoding: "utf8", timeout: 10000 },
     );
     expect(JSON.parse(goodOut)).toEqual([]);
 
     const badRun = spawnSync(
-      "python3",
+      pythonBin,
       [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "samples/bad")],
       { encoding: "utf8", timeout: 10000 },
     );
@@ -76,7 +87,7 @@ describe("Python lint pack (perfgym:python-lint)", () => {
     );
 
     const importOut = execFileSync(
-      "python3",
+      pythonBin,
       [
         "-c",
         [
@@ -147,7 +158,7 @@ describe("Python lint pack (perfgym:python-lint)", () => {
       "print(json.dumps({k: [v.rule_id for v in g.scan_source(src, fp)] for k, (src, fp) in cases.items()}))",
     ].join("\n");
     const out = JSON.parse(
-      execFileSync("python3", ["-c", pyScript], {
+      execFileSync(pythonBin, ["-c", pyScript], {
         cwd: packDir,
         env: { ...process.env, PYTHONPATH: packDir },
         input: JSON.stringify(cases),
@@ -162,10 +173,23 @@ describe("Python lint pack (perfgym:python-lint)", () => {
     expect(out.from_os_environ).toEqual(["py-env-access"]);
 
     const missing = spawnSync(
-      "python3",
+      pythonBin,
       [path.join(packDir, "ast_guards.py"), "--format", "json", path.join(packDir, "does_not_exist.py")],
       { encoding: "utf8" },
     );
     expect(missing.status).toBe(2);
+  });
+
+  it("keeps the committed Ruff pin artifacts current and idempotent (update-ruff flow)", () => {
+    const script = path.join(packDir, "scripts/update_ruff.py");
+    const check = spawnSync(pythonBin, [script, "--check"], { encoding: "utf8", timeout: 15000 });
+    expect(check.status).toBe(0);
+    expect(check.stdout).toContain("current");
+
+    const pin = readFileSync(path.join(packDir, "perfgym_py_guards/_ruff_pin.py"), "utf8");
+    const version = /^RUFF_VERSION = "([^"]+)"$/m.exec(pin)?.[1];
+    expect(version).toBeTruthy();
+    const ruffConfig = readFileSync(path.join(packDir, "ruff.base.toml"), "utf8");
+    expect(ruffConfig).toContain(`required-version = ">=${version}"`);
   });
 });
