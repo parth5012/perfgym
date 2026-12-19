@@ -31,6 +31,7 @@ import {
   MANIFEST_PATH,
   collectScaffoldFiles,
   generateGateToml,
+  hashExistingFile,
   isInitStack,
   parseManifestToml,
   parseTomlTable,
@@ -38,6 +39,7 @@ import {
   resolveLintPacksRoot,
   sha256,
   type InitStack,
+  type ParsedManifest,
 } from "../scaffold.js";
 
 export type DoctorProblemKind =
@@ -125,7 +127,17 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
     );
   }
 
-  const manifest = parseManifestToml(fs.readFileSync(manifestFile, "utf8"));
+  let manifest: ParsedManifest;
+  try {
+    manifest = parseManifestToml(fs.readFileSync(manifestFile, "utf8"));
+  } catch (error: unknown) {
+    // A malformed TOML value (e.g. an invalid JSON escape) is a config error,
+    // not an unknown failure: keep the documented exit 2 contract.
+    throw manifestConfigError(
+      "invalid",
+      `\`${MANIFEST_PATH}\` is not valid TOML: ${error instanceof Error ? error.message : String(error)}. Re-run \`perfgym init --stack <stack> --force\`.`,
+    );
+  }
   if (manifest.version !== 1) {
     throw manifestConfigError(
       "invalid",
@@ -142,9 +154,13 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
 
   const perfgymVersion = readPerfgymVersion();
   const expectedFiles = collectScaffoldFiles(stack, resolveLintPacksRoot(), perfgymVersion);
+  // `collectScaffoldFiles` also returns user-owned starter output (tracked:
+  // false): init writes it, but it is deliberately absent from the manifest
+  // and meant to be edited, so it must never count as drift.
+  const trackedFiles = expectedFiles.filter((file) => file.tracked !== false);
   const sourceByPath = new Map(expectedFiles.map((file) => [file.path, file] as const));
   const expectedPacks = new Map<string, string>();
-  for (const file of expectedFiles) {
+  for (const file of trackedFiles) {
     expectedPacks.set(file.pack, file.packVersion);
   }
 
@@ -190,7 +206,7 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
   for (const rel of Object.keys(manifest.files).sort(byCodeUnit)) {
     const recorded = manifest.files[rel];
     const target = path.join(root, rel);
-    const actual = fs.existsSync(target) ? `sha256:${sha256(fs.readFileSync(target))}` : null;
+    const actual = fs.existsSync(target) ? `sha256:${hashExistingFile(target)}` : null;
     const source = sourceByPath.get(rel);
     const sourceSha = source === undefined ? undefined : `sha256:${sha256(source.contents)}`;
     const staleKind: DoctorProblemKind = rel === GATE_ENGINE_PATH ? "stale-gate-engine" : "stale-pack";
@@ -234,7 +250,7 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
       });
     }
   }
-  for (const file of expectedFiles) {
+  for (const file of trackedFiles) {
     if (manifest.files[file.path] === undefined) {
       problems.push({
         kind: "missing-checksum",
@@ -294,7 +310,7 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
     perfgymVersion,
     summary: {
       packs: expectedPacks.size,
-      files: expectedFiles.length,
+      files: trackedFiles.length,
       floors: floorKeys.length,
       problems: sorted.length,
     },

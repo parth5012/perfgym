@@ -60,6 +60,20 @@ describe("perfgym doctor (#125)", () => {
   const run = (format: "markdown" | "json" = "markdown") =>
     runDoctorCommand({ cwd: testDir, format });
 
+  /** Assert the command throws a tagged ConfigError with the given reason. */
+  const expectConfigError = (pattern: RegExp, reason: "missing" | "invalid"): void => {
+    let thrown: unknown;
+    try {
+      run();
+    } catch (error: unknown) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toMatch(pattern);
+    expect((thrown as { _tag?: string })._tag).toBe("ConfigError");
+    expect((thrown as { reason?: string }).reason).toBe(reason);
+  };
+
   it.each(INIT_STACKS)("%s: a clean scaffolded project passes (exit 0)", (stack) => {
     scaffold(stack);
 
@@ -209,20 +223,56 @@ describe("perfgym doctor (#125)", () => {
     const res = runInit({ cwd: testDir });
     expect(res.success).toBe(true);
 
-    expect(() => run()).toThrowError(/perfgym init --stack/);
-    try {
-      run();
-    } catch (error: unknown) {
-      expect((error as { _tag?: string })._tag).toBe("ConfigError");
-    }
+    expectConfigError(/perfgym init --stack/, "missing");
   });
 
   it("throws a ConfigError for an unknown manifest stack", () => {
     scaffold();
     writeManifest(readManifest().replace('stack = "typescript"', 'stack = "ruby"'));
 
-    expect(() => run()).toThrowError(/unknown stack/);
+    expectConfigError(/unknown stack/, "invalid");
   });
+
+  it("throws a ConfigError for a manifest with malformed TOML", () => {
+    scaffold();
+    // An invalid JSON escape inside a TOML string: the minimal parser throws
+    // a raw SyntaxError, which doctor must book as a config error (exit 2).
+    writeManifest(readManifest().replace('stack = "typescript"', 'stack = "type\\qscript"'));
+
+    expectConfigError(/not valid TOML/, "invalid");
+  });
+
+  it("does not flag a CRLF checkout as drift", () => {
+    scaffold();
+    const rel = "sgconfig.yml";
+    const lf = fs.readFileSync(abs(rel), "utf8").replace(/\r\n/g, "\n");
+    fs.writeFileSync(abs(rel), lf.replace(/\n/g, "\r\n"), "utf8");
+
+    const res = run();
+
+    expect(res.exitCode).toBe(0);
+    expect(res.text).toContain("**Problems:** 0");
+  });
+
+  it.each(["python", "fullstack"] as const)(
+    "%s: user-owned starter files are never drift",
+    (stack) => {
+      scaffold(stack);
+      const starters =
+        stack === "python"
+          ? ["src/__init__.py"]
+          : ["backend/src/__init__.py", "frontend/src/main.ts"];
+      for (const rel of starters) {
+        expect(fs.existsSync(abs(rel)), `${rel} should be scaffolded`).toBe(true);
+        fs.appendFileSync(abs(rel), "\n# user edit\n", "utf8");
+      }
+
+      const res = run();
+
+      expect(res.exitCode).toBe(0);
+      expect(res.text).toContain("**Problems:** 0");
+    },
+  );
 
   it("is stable: the same project renders byte-identical reports", () => {
     scaffold();

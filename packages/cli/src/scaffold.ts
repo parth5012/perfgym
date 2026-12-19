@@ -159,7 +159,7 @@ const readText = (file: string): string => toLf(fs.readFileSync(file, "utf8"));
  * a checkout with `core.autocrlf=true` is not mistaken for a conflict or for
  * tampering.
  */
-const hashExistingFile = (file: string): string => sha256(readText(file));
+export const hashExistingFile = (file: string): string => sha256(readText(file));
 
 interface PackManifest {
   id: string;
