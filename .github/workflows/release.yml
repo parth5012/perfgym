@@ -1,0 +1,133 @@
+name: Release
+
+# Manual release train for perfgym-py (PyPI). Policy (HITL #129):
+# - PyPI name `perfgym-py`, shared X.Y.Z across the release train, 0.x during pilot.
+# - workflow_dispatch only; PyPI trusted publishing (OIDC) - no API tokens.
+# - Gate first, then build, then publish. Rollback = yank, never unpublish.
+# - The bare name `perfgym` stays reserved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the built perfgym-py artifacts to PyPI (trusted publishing)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.29.0"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ruff and ast-grep CLI
+        run: |
+          pip install --no-cache-dir ruff==0.17.7
+          npm install -g @ast-grep/cli@0.51.3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test suite
+        run: pnpm test
+
+      - name: Gym scoring gate
+        run: pnpm gym
+
+      - name: Packaging smoke test
+        run: pnpm smoke:pack
+
+  build-python:
+    name: Build perfgym-py
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Verify committed Ruff pin artifacts are current
+        run: python packages/lint-packs/python/scripts/update_ruff.py --check
+
+      - name: Build sdist and wheel
+        run: uv build
+        working-directory: packages/lint-packs/python
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: perfgym-py-dist
+          path: packages/lint-packs/python/dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    name: Publish perfgym-py to PyPI
+    needs: build-python
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/perfgym-py
+    permissions:
+      id-token: write # PyPI trusted publishing (OIDC)
+      contents: read
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: perfgym-py-dist
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+
+  # npm publishing is intentionally not wired here. The release train shares
+  # X.Y.Z, but the JS package publishes through its own workflow when enabled.
