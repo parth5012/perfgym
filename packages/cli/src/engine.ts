@@ -36,6 +36,17 @@ import {
   type ResolvedRuleEntry,
 } from "../../linter/src/index.js";
 import { liveSessionFor } from "./live-session.js";
+import {
+  buildScaffoldPlan,
+  detectInitStack,
+  isInitStack,
+  sha256,
+  writeScaffoldPlan,
+  type InitStack,
+  type ScaffoldAction,
+} from "./scaffold.js";
+
+export type { InitStack } from "./scaffold.js";
 
 export interface PerfGymState {
   version: string;
@@ -735,32 +746,155 @@ export function saveLiveSession(rootDir: string = process.cwd(), session: Serial
   return true;
 }
 
-export interface InitOptions {
-  cwd?: string;
-  force?: boolean;
+export interface InitFileResult {
+  path: string;
+  action: ScaffoldAction;
+  sha256: string;
+  pack: string;
+  tracked: boolean;
 }
 
-export function runInit(options: InitOptions = {}): {
+export interface InitResult {
   success: boolean;
   message: string;
   configPath: string;
   config?: PerfGymConfig;
-} {
+  stack?: InitStack;
+  dryRun?: boolean;
+  manifestPath?: string;
+  files?: InitFileResult[];
+}
+
+export interface InitOptions {
+  cwd?: string;
+  force?: boolean;
+  /**
+   * Scaffold the Phase 1 pack/gate tree for a stack. `"auto"` detects it from
+   * `package.json` / `pyproject.toml`. Omit for the legacy single-file init.
+   */
+  stack?: InitStack | "auto";
+  /** Compute and report the write plan (including conflicts) without writing. */
+  dryRun?: boolean;
+}
+
+/**
+ * Initialize a project.
+ *
+ * Without `stack` this keeps the historical behaviour: write a starter
+ * `.perfgym.yaml` (refusing to clobber it unless `force`). With `stack` it also
+ * scaffolds the Phase 1 lint packs, the generic gate and `.perfgym/manifest.toml`
+ * (pack versions + per-file checksums), reproducing the reference example tree
+ * of that stack.
+ */
+export function runInit(options: InitOptions = {}): InitResult {
   const cwd = options.cwd ?? process.cwd();
   const configPath = path.join(cwd, CONFIG_FILE_NAME);
+  const dryRun = options.dryRun === true;
 
-  if (fs.existsSync(configPath) && !options.force) {
+  if (options.stack === undefined) {
+    return runLegacyInit({ cwd, configPath, force: options.force, dryRun });
+  }
+
+  const requested = options.stack;
+  if (requested !== "auto" && !isInitStack(requested)) {
     return {
       success: false,
-      message: `Configuration file ${CONFIG_FILE_NAME} already exists. Use --force to overwrite.`,
+      message: `Unknown --stack '${requested}'. Expected typescript, python, fullstack or auto.`,
       configPath,
+    };
+  }
+
+  const stack: InitStack = requested === "auto" ? detectInitStack(cwd) : requested;
+  const config = generateStarterConfig(stack === "python" ? "python" : "typescript");
+  if (stack === "fullstack") {
+    // The example tree keeps the frontend and backend sources apart.
+    config.target.files = ["frontend/src/**/*", "backend/src/**/*"];
+  }
+
+  const plan = buildScaffoldPlan({
+    cwd,
+    stack,
+    configFile: { path: CONFIG_FILE_NAME, contents: stringifyYaml(config) },
+    force: options.force,
+  });
+  const files: InitFileResult[] = plan.entries.map((entry) => ({
+    path: entry.path,
+    action: entry.action,
+    sha256: entry.sha256,
+    pack: entry.pack,
+    tracked: entry.tracked,
+  }));
+  const base = { configPath, config, stack, manifestPath: plan.manifestPath, files };
+
+  if (dryRun) {
+    return {
+      success: plan.conflicts.length === 0,
+      message:
+        plan.conflicts.length === 0
+          ? `Dry run: ${plan.entries.filter((entry) => entry.action !== "skip").length} file(s) would be written for the ${stack} stack; nothing was touched.`
+          : `Dry run: ${plan.conflicts.length} existing file(s) differ from the ${stack} scaffold (${plan.conflicts.join(", ")}); they would block the run. Re-run with --force to overwrite.`,
+      dryRun: true,
+      ...base,
+    };
+  }
+
+  if (plan.conflicts.length > 0) {
+    return {
+      success: false,
+      message: `Refusing to overwrite ${plan.conflicts.length} existing file(s) that differ from the ${stack} scaffold: ${plan.conflicts.join(", ")}. Re-run with --force to overwrite.`,
+      ...base,
+    };
+  }
+
+  const write = writeScaffoldPlan(cwd, plan);
+  return {
+    success: true,
+    message:
+      write.written.length === 0 && !write.manifestWritten
+        ? `The ${stack} scaffold is already up to date (${write.skipped.length} file(s) unchanged).`
+        : `Initialized the ${stack} scaffold: ${write.written.length} file(s) written, ${write.skipped.length} unchanged${write.manifestWritten ? `, manifest \`${plan.manifestPath}\`` : ""}.`,
+    ...base,
+  };
+}
+
+/** The pre-stack behaviour of `init`, unchanged (plus an optional dry run). */
+function runLegacyInit(options: {
+  cwd: string;
+  configPath: string;
+  force?: boolean;
+  dryRun: boolean;
+}): InitResult {
+  const { cwd, configPath, force, dryRun } = options;
+  const exists = fs.existsSync(configPath);
+
+  if (exists && !force) {
+    const message = `Configuration file ${CONFIG_FILE_NAME} already exists. Use --force to overwrite.`;
+    if (!dryRun) return { success: false, message, configPath };
+    const config = generateStarterConfig(detectProjectLanguage(cwd));
+    return {
+      success: false,
+      message: `Dry run: ${message}`,
+      configPath,
+      dryRun: true,
+      files: [{ path: CONFIG_FILE_NAME, action: "conflict", sha256: sha256(stringifyYaml(config)), pack: "perfgym:init", tracked: false }],
     };
   }
 
   const lang = detectProjectLanguage(cwd);
   const config = generateStarterConfig(lang);
-  const yamlStr = stringifyYaml(config);
-  fs.writeFileSync(configPath, yamlStr, "utf8");
+
+  if (dryRun) {
+    return {
+      success: true,
+      message: `Dry run: would ${exists ? "overwrite" : "create"} ${CONFIG_FILE_NAME} with the ${lang} preset; nothing was touched.`,
+      configPath,
+      config,
+      dryRun: true,
+      files: [{ path: CONFIG_FILE_NAME, action: exists ? "overwrite" : "create", sha256: sha256(stringifyYaml(config)), pack: "perfgym:init", tracked: false }],
+    };
+  }
+
+  fs.writeFileSync(configPath, stringifyYaml(config), "utf8");
 
   return {
     success: true,
