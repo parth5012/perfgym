@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { detectProjectLanguage } from "./project-language.js";
 
 /**
  * `perfgym init --stack ...` scaffolding.
@@ -25,15 +26,19 @@ export const EXAMPLE_DIR_BY_STACK: Readonly<Record<InitStack, string>> = {
   fullstack: path.join("examples", "full-stack"),
 };
 
-export const MANIFEST_PATH = path.join(".perfgym", "manifest.toml");
+/** POSIX on every platform: it is printed in JSON/markdown output. */
+export const MANIFEST_PATH = ".perfgym/manifest.toml";
 
 const GATE_PACK_ID = "perfgym:gate";
 
 /**
  * Detect the stack to scaffold from the project's own manifests:
  * `package.json` -> TypeScript, `pyproject.toml`/`requirements.txt` -> Python,
- * both -> full-stack. With no manifest at all, fall back to the historical
- * language detection (TypeScript by default).
+ * both -> full-stack (that precedence wins over everything else). With no
+ * Node/Python manifest, reuse the shared `detectProjectLanguage` fallback so a
+ * Cargo/go/Gradle-only project keeps the same starter language as plain
+ * `perfgym init`; only TypeScript and Python lint packs exist, so any other
+ * language still scaffolds the TypeScript gate.
  */
 export function detectInitStack(rootDir: string): InitStack {
   const hasNode = fs.existsSync(path.join(rootDir, "package.json"));
@@ -43,8 +48,7 @@ export function detectInitStack(rootDir: string): InitStack {
   if (hasNode && hasPython) return "fullstack";
   if (hasPython) return "python";
   if (hasNode) return "typescript";
-  // No manifest at all: keep the historical fallback (TypeScript).
-  return "typescript";
+  return detectProjectLanguage(rootDir) === "python" ? "python" : "typescript";
 }
 
 export function isInitStack(value: string): value is InitStack {
@@ -126,6 +130,17 @@ export interface ScaffoldFile {
   packVersion: string;
   /** POSIX permission bits for executable shims (ignored on Windows). */
   mode?: number;
+  /**
+   * Whether `.perfgym/manifest.toml` records this file's checksum. Pack/gate
+   * wiring is tracked; user-owned starter output is not (it is meant to be
+   * edited, like `.perfgym.yaml`).
+   */
+  tracked?: boolean;
+  /**
+   * Policy for an existing file: `"refuse"` (default) blocks the run unless
+   * `--force`, `"skip"` leaves user-owned files untouched.
+   */
+  onExisting?: "refuse" | "skip";
 }
 
 export const sha256 = (contents: string | Buffer): string =>
@@ -135,6 +150,13 @@ export const sha256 = (contents: string | Buffer): string =>
 const toLf = (contents: string): string => contents.replace(/\r\n/g, "\n");
 
 const readText = (file: string): string => toLf(fs.readFileSync(file, "utf8"));
+
+/**
+ * Hash an existing file the same way templates are hashed (LF-normalised), so
+ * a checkout with `core.autocrlf=true` is not mistaken for a conflict or for
+ * tampering.
+ */
+const hashExistingFile = (file: string): string => sha256(readText(file));
 
 interface PackManifest {
   id: string;
@@ -261,6 +283,30 @@ const gateFiles = (packsRoot: string, stack: InitStack, perfgymVersion: string):
   ];
 };
 
+/**
+ * Minimal clean starter files so the generated gate has something to scan
+ * right after init (ruff/ast-grep exit non-zero on a missing path). They are
+ * user-owned: never tracked in the manifest and never clobbered unless
+ * `--force`.
+ */
+const starterFiles = (stack: InitStack, perfgymVersion: string): ScaffoldFile[] => {
+  const starter = (rel: string, contents: string): ScaffoldFile => ({
+    path: rel,
+    contents,
+    pack: "perfgym:init",
+    packVersion: perfgymVersion,
+    tracked: false,
+    onExisting: "skip",
+  });
+  const files: ScaffoldFile[] = [];
+  if (stack === "python") files.push(starter("src/__init__.py", ""));
+  if (stack === "fullstack") {
+    files.push(starter("backend/src/__init__.py", ""));
+    files.push(starter("frontend/src/main.ts", "export {};\n"));
+  }
+  return files;
+};
+
 /** Every pack/gate file a stack scaffolds, before conflict resolution. */
 export function collectScaffoldFiles(
   stack: InitStack,
@@ -277,6 +323,7 @@ export function collectScaffoldFiles(
     packVersion: perfgymVersion,
   });
   files.push(...gateFiles(packsRoot, stack, perfgymVersion));
+  files.push(...starterFiles(stack, perfgymVersion));
   return files;
 }
 
@@ -332,15 +379,18 @@ export function buildScaffoldPlan(options: BuildScaffoldPlanOptions): ScaffoldPl
   for (const file of scaffoldFiles) {
     const target = path.join(cwd, file.path);
     const sha = sha256(file.contents);
+    const tracked = file.tracked ?? true;
     let action: ScaffoldAction;
     if (!fs.existsSync(target)) {
       action = "create";
-    } else if (sha256(fs.readFileSync(target)) === sha) {
+    } else if (hashExistingFile(target) === sha) {
       action = "skip";
+    } else if (file.onExisting === "skip") {
+      action = force ? "overwrite" : "skip";
     } else {
       action = force ? "overwrite" : "conflict";
     }
-    entries.push({ ...file, sha256: sha, action, tracked: true });
+    entries.push({ ...file, sha256: sha, action, tracked });
   }
 
   const configTarget = path.join(cwd, configFile.path);
@@ -397,7 +447,7 @@ export function writeScaffoldPlan(cwd: string, plan: ScaffoldPlan): WriteScaffol
 
   const manifestTarget = path.join(cwd, plan.manifestPath);
   const manifestWritten =
-    !fs.existsSync(manifestTarget) || fs.readFileSync(manifestTarget, "utf8") !== plan.manifestContents;
+    !fs.existsSync(manifestTarget) || toLf(fs.readFileSync(manifestTarget, "utf8")) !== plan.manifestContents;
   if (manifestWritten) {
     fs.mkdirSync(path.dirname(manifestTarget), { recursive: true });
     fs.writeFileSync(manifestTarget, plan.manifestContents, "utf8");
@@ -519,7 +569,7 @@ export function verifyManifestChecksums(rootDir: string): ManifestVerification {
   const entries = Object.entries(manifest.files);
   for (const [rel, expected] of entries) {
     const target = path.join(rootDir, rel);
-    const actual = fs.existsSync(target) ? `sha256:${sha256(fs.readFileSync(target))}` : null;
+    const actual = fs.existsSync(target) ? `sha256:${hashExistingFile(target)}` : null;
     if (actual !== expected) mismatches.push({ path: rel, expected, actual });
   }
   return { ok: entries.length > 0 && mismatches.length === 0, checked: entries.length, mismatches };
