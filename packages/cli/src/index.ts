@@ -38,6 +38,7 @@ import { runOptimizationLoop } from "./commands/run.js";
 import { runComponentCommand } from "./commands/component.js";
 import { runWatchCommand } from "./commands/watch.js";
 import { runCiCommand } from "./commands/ci.js";
+import { runDoctorCommand } from "./commands/doctor.js";
 import {
   runStatusCommand,
   runRollbackCommand,
@@ -1043,6 +1044,27 @@ program
     } catch (error: unknown) {
       fail(formatter, options, error);
     }
+  });
+
+// ============================================================================
+// `perfgym doctor` (ticket #125) — manifest drift report
+// ============================================================================
+
+program
+  .command("doctor")
+  .description("Check a scaffolded project for drift: stale gate/pack, lowered floors, missing pins")
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (options: OutputOptions) => {
+    let formatter: OutputFormatter;
+    try {
+      formatter = resolveFormatter(options);
+    } catch (error: unknown) {
+      fail(resolveFormatter({}), options, error);
+      return;
+    }
+
+    await runLifecycle(formatter, options, (format) => Promise.resolve(runDoctorCommand({ format })));
   });
 
 export { program };
