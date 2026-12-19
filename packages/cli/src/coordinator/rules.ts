@@ -6,7 +6,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { parse as parseYaml, parseDocument } from "yaml";
+import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import {
   ConfigError,
   ERR_CONFIG,
@@ -21,7 +21,9 @@ import {
 } from "../../../core/src/index.js";
 import {
   BUILTIN_PRESETS,
-  parseAndMatch,
+  loadDefaultRules,
+  parseAndMatchSpec,
+  parseRules,
   type AstRule,
   type ResolvedRuleEntry,
   type RuleSeverity,
@@ -35,6 +37,7 @@ import {
   resolveConfigRulesWithSource,
 } from "../engine.js";
 import type { LintHandlerOptions, LintOutcome } from "./handlers.js";
+import { generateUnifiedDiff } from "./diff.js";
 
 const RULE_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RULES_DIR_NAME = ".perfgym-rules";
@@ -50,15 +53,20 @@ export interface RuleListEntry {
   readonly source: RuleSource;
   readonly preset?: string;
   readonly severity: RuleSeverity;
+  readonly severityFloor?: RuleSeverity;
   readonly penalty: number;
   readonly action: "disqualify" | "penalize";
   readonly language?: string;
-  readonly pattern: string;
+  readonly pattern?: string;
   readonly message: string;
   readonly fix?: string;
   readonly tier?: RuleTier;
   readonly provisional?: boolean;
   readonly inside?: string | string[];
+  readonly kind?: string;
+  readonly has?: string | string[];
+  readonly not?: string | string[];
+  readonly follows?: string | string[];
 }
 
 export interface RulesListOptions {
@@ -85,6 +93,9 @@ export interface RulesSearchMatch extends RuleListEntry {
   readonly score: number;
   readonly matchesExample: boolean;
   readonly exampleLines: readonly number[];
+  /** 0..1 near-duplicate confidence against the query/example (#137). */
+  readonly similarity: number;
+  readonly nearDuplicate: boolean;
 }
 
 export interface RulesSearchOutcome {
@@ -127,13 +138,17 @@ export interface CorpusFixtureCheck {
 export interface RulesAddOptions {
   cwd?: string;
   id: string;
-  pattern: string;
+  pattern?: string;
+  kind?: string;
   message: string;
   severity?: RuleSeverity;
   penalty?: number;
   action?: "disqualify" | "penalize";
   language?: string;
   inside?: string | string[];
+  has?: string | string[];
+  not?: string | string[];
+  follows?: string | string[];
   fix?: string;
   tier?: RuleTier;
   bad: string;
@@ -206,7 +221,7 @@ export interface RulesPromoteOptions {
   yes?: boolean;
 }
 
-export interface RulesPromoteOutcome {
+export interface RulesPromoteErrorOutcome {
   readonly status: "preview" | "promoted";
   readonly dryRun: boolean;
   readonly id: string;
@@ -218,11 +233,73 @@ export interface RulesPromoteOutcome {
   readonly undoCommand: string;
 }
 
+export interface PackFixtureMove {
+  readonly from: string;
+  readonly to: string;
+}
+
+export interface RulesPromotePackOutcome {
+  readonly status: "preview" | "promoted";
+  readonly dryRun: boolean;
+  readonly id: string;
+  readonly to: "pack";
+  /** Root of the PerfGym checkout that owns the built-in pack. */
+  readonly checkoutRoot: string;
+  readonly packRulePath: string;
+  readonly fixturesSource: string;
+  readonly fixturesTarget: string;
+  readonly configDiff: string;
+  readonly filesToMove: readonly PackFixtureMove[];
+  readonly testStubPath: string;
+  readonly bump: { readonly level: "minor" | "patch" | "major"; readonly reason: string };
+  readonly nextSteps: readonly string[];
+  readonly message: string;
+  readonly undoCommand: string;
+}
+
+export type RulesPromoteOutcome = RulesPromoteErrorOutcome | RulesPromotePackOutcome;
+
 export interface RulesRemoveOptions {
   cwd?: string;
   id: string;
   dryRun?: boolean;
   yes?: boolean;
+}
+
+export interface RulesOverrideOptions {
+  cwd?: string;
+  id: string;
+  severity?: RuleSeverity;
+  severityFloor?: RuleSeverity;
+  penalty?: number;
+  action?: "disqualify" | "penalize";
+  message?: string;
+  fix?: string;
+  enabled?: boolean;
+  tier?: RuleTier;
+  pattern?: string;
+  kind?: string;
+  inside?: string | string[];
+  has?: string | string[];
+  not?: string | string[];
+  follows?: string | string[];
+  dryRun?: boolean;
+  yes?: boolean;
+}
+
+export interface RulesOverrideOutcome {
+  readonly status: "preview" | "updated";
+  readonly dryRun: boolean;
+  readonly id: string;
+  /** True when the override entry did not exist and was appended. */
+  readonly created: boolean;
+  readonly changedKeys: readonly string[];
+  readonly previousRule: RuleListEntry;
+  readonly effectiveRule: RuleListEntry;
+  readonly configPath: string;
+  readonly configDiff: string;
+  readonly message: string;
+  readonly undoCommand: string;
 }
 
 export interface RulesRemoveOutcome {
@@ -245,15 +322,20 @@ function toRuleListEntry(entry: ResolvedRuleEntry): RuleListEntry {
     source: entry.source,
     ...(entry.preset !== undefined ? { preset: entry.preset } : {}),
     severity: rule.severity,
+    ...(rule.severityFloor !== undefined ? { severityFloor: rule.severityFloor } : {}),
     penalty: rule.penalty,
     action: rule.action ?? "penalize",
     ...(rule.language !== undefined ? { language: rule.language } : {}),
-    pattern: rule.pattern,
+    ...(rule.pattern !== undefined ? { pattern: rule.pattern } : {}),
     message: rule.message,
     ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
     ...(rule.tier !== undefined ? { tier: rule.tier } : {}),
     ...(rule.provisional !== undefined ? { provisional: rule.provisional } : {}),
     ...(rule.inside !== undefined ? { inside: rule.inside } : {}),
+    ...(rule.kind !== undefined ? { kind: rule.kind } : {}),
+    ...(rule.has !== undefined ? { has: rule.has } : {}),
+    ...(rule.not !== undefined ? { not: rule.not } : {}),
+    ...(rule.follows !== undefined ? { follows: rule.follows } : {}),
   };
 }
 
@@ -441,14 +523,14 @@ function expectationForFilename(name: string): "catch" | "clean" | null {
 }
 
 function evaluateFixture(
-  rule: Pick<AstRule, "pattern" | "language" | "inside">,
+  rule: Pick<AstRule, "pattern" | "kind" | "has" | "not" | "follows" | "language" | "inside">,
   fixtureName: string,
   fixturePath: string,
   content: string,
   expectation: "catch" | "clean",
 ): CorpusFixtureCheck {
   const lang = matcherLanguageForFixture(fixtureName, rule.language);
-  const res = parseAndMatch(rule.pattern, content, lang, rule.inside);
+  const res = parseAndMatchSpec(rule, content, lang);
   if (res.error) {
     return {
       fixture: fixtureName,
@@ -492,9 +574,14 @@ function buildRuleYamlNode(rule: AstRule): Record<string, unknown> {
     severity: rule.severity,
     penalty: rule.penalty,
     action: rule.action ?? "penalize",
-    pattern: rule.pattern,
+    ...(rule.severityFloor !== undefined ? { severity_floor: rule.severityFloor } : {}),
+    ...(rule.pattern !== undefined ? { pattern: rule.pattern } : {}),
     ...(rule.language !== undefined ? { language: rule.language } : {}),
     ...(rule.inside !== undefined ? { inside: rule.inside } : {}),
+    ...(rule.kind !== undefined ? { kind: rule.kind } : {}),
+    ...(rule.has !== undefined ? { has: rule.has } : {}),
+    ...(rule.not !== undefined ? { not: rule.not } : {}),
+    ...(rule.follows !== undefined ? { follows: rule.follows } : {}),
     ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
     ...(rule.tier !== undefined ? { tier: rule.tier } : {}),
     ...(rule.provisional !== undefined ? { provisional: rule.provisional } : {}),
@@ -553,7 +640,45 @@ function removeRuleFromYamlText(yamlText: string, ruleId: string): { yaml: strin
   return { yaml: doc.toString(), removed: true };
 }
 
-function assertYamlValidates(yamlText: string, configPath: string): void {
+/**
+ * Insert or patch one per-id entry in the config's `rules:` sequence while
+ * preserving every comment and unrelated entry (#137). A patch of an existing
+ * entry touches only the given keys, so a preset rule keeps its inherited
+ * disqualifier/severityFloor instead of being replaced by a partial copy.
+ */
+function upsertRuleOverrideInYamlText(
+  yamlText: string,
+  ruleId: string,
+  patch: Record<string, unknown>,
+): { yaml: string; created: boolean; updatedKeys: string[] } {
+  const doc = parseDocument(yamlText);
+  let seq = doc.get("rules", true) as
+    | {
+        items?: Array<{ get?: (k: string) => unknown; set?: (k: string, v: unknown) => void }>;
+        add?: (n: unknown) => void;
+        flow?: boolean;
+      }
+    | undefined;
+  if (!seq || !Array.isArray(seq.items)) {
+    doc.set("rules", doc.createNode([]));
+    seq = doc.get("rules", true) as typeof seq;
+  }
+  const items = seq?.items ?? [];
+  const existing = items.find(
+    (item) => item && typeof item.get === "function" && item.get("id") === ruleId,
+  );
+  if (existing && typeof existing.set === "function") {
+    for (const [key, value] of Object.entries(patch)) existing.set(key, value);
+    return { yaml: doc.toString(), created: false, updatedKeys: Object.keys(patch) };
+  }
+  // A previously empty flow sequence (`rules: []`) must grow as a readable
+  // block list, not an inline `[{ id: ... }]` blob.
+  if (seq && seq.flow === true) seq.flow = false;
+  seq?.add?.(doc.createNode({ id: ruleId, ...patch }));
+  return { yaml: doc.toString(), created: true, updatedKeys: Object.keys(patch) };
+}
+
+function resolveUpdatedYaml(yamlText: string, configPath: string): ResolvedRuleEntry[] {
   const parsed = parseYaml(yamlText) as PerfGymConfig | null;
   if (!parsed || typeof parsed !== "object") {
     throw new ConfigError({
@@ -563,7 +688,11 @@ function assertYamlValidates(yamlText: string, configPath: string): void {
       message: `Updated ${configPath} is not a valid YAML mapping.`,
     });
   }
-  resolveConfigRules(parsed, configPath);
+  return resolveConfigRulesWithSource(parsed, configPath, true);
+}
+
+function assertYamlValidates(yamlText: string, configPath: string): void {
+  resolveUpdatedYaml(yamlText, configPath);
 }
 
 function readExistingRuleFixtures(cwd: string, id: string): Array<{
@@ -645,6 +774,107 @@ export function handleRulesList(options: RulesListOptions = {}): RulesListOutcom
   };
 }
 
+function tokenSet(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9_$]+/)
+      .filter((t) => t.length > 0)
+      // Very light stemming: plural `awaits`/`loops` should meet `await`/`loop`.
+      .map((t) => (t.length > 3 && t.endsWith("s") ? t.slice(0, -1) : t)),
+  );
+}
+
+/**
+ * Normalise an ast-grep pattern before comparing: metavariables collapse to
+ * their role (`$$$X` / `$$$` -> `$args`, `$X` -> `$var`) so two patterns that
+ * express the same shape score as similar even with different placeholder
+ * names.
+ */
+function normalizedMatcherTokens(pattern?: string): Set<string> {
+  if (!pattern) return new Set();
+  const normalized = pattern
+    .replace(/\$\$\$[A-Za-z0-9_]*/g, " $args ")
+    .replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, " $var ")
+    .toLowerCase();
+  return tokenSet(normalized);
+}
+
+/** Dice coefficient: 2|A∩B| / (|A|+|B|). */
+function dice(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  for (const item of a) if (b.has(item)) intersection += 1;
+  return (2 * intersection) / (a.size + b.size);
+}
+
+/** How much of `a` is covered by `b` (0..1). */
+function containment(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0) return 0;
+  let hit = 0;
+  for (const item of a) if (b.has(item)) hit += 1;
+  return hit / a.size;
+}
+
+function trigrams(text: string): Set<string> {
+  const padded = ` ${text.toLowerCase().replace(/\s+/g, " ").trim()} `;
+  const out = new Set<string>();
+  for (let i = 0; i + 3 <= padded.length; i += 1) {
+    out.add(padded.slice(i, i + 3));
+  }
+  return out;
+}
+
+function levenshtein(a: string, b: string): number {
+  const prev = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j += 1) prev[j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    let diag = prev[0]!;
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = prev[j]!;
+      prev[j] = Math.min(
+        above + 1,
+        prev[j - 1]! + 1,
+        diag + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      diag = above;
+    }
+  }
+  return prev[b.length]!;
+}
+
+function editRatio(a: string, b: string): number {
+  if (!a && !b) return 0;
+  const max = Math.max(a.length, b.length);
+  return max === 0 ? 0 : 1 - levenshtein(a, b) / max;
+}
+
+/**
+ * Near-duplicate score beyond plain token overlap (#137): pattern-shape
+ * similarity (placeholder-normalised containment blended with Dice, weight
+ * 0.4), message similarity (character trigram Dice, 0.25), and id similarity
+ * (query-token containment blended with normalised edit distance, 0.35).
+ */
+export function ruleSimilarity(query: string, rule: RuleListEntry): number {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return 0;
+  const queryTokens = tokenSet(trimmed);
+  const patternTokens = normalizedMatcherTokens(trimmed);
+  const rulePatternTokens = normalizedMatcherTokens(rule.pattern);
+  const patternSim =
+    0.5 * containment(patternTokens, rulePatternTokens) +
+    0.5 * dice(patternTokens, rulePatternTokens);
+  const messageSim = dice(trigrams(trimmed), trigrams(rule.message));
+  const idTokens = tokenSet(rule.id);
+  const idSim = 0.6 * containment(queryTokens, idTokens) + 0.4 * editRatio(trimmed, rule.id.toLowerCase());
+  const combined = 0.4 * patternSim + 0.25 * messageSim + 0.35 * idSim;
+  return Math.round(combined * 1000) / 1000;
+}
+
+/** At or above this score a rule is reported as a near-duplicate. */
+export const NEAR_DUPLICATE_THRESHOLD = 0.35;
+
 export function handleRulesSearch(options: RulesSearchOptions = {}): RulesSearchOutcome {
   const cwd = options.cwd ?? process.cwd();
   const query = (options.query ?? "").trim();
@@ -688,7 +918,8 @@ export function handleRulesSearch(options: RulesSearchOptions = {}): RulesSearch
   const scored: RulesSearchMatch[] = [];
   for (const entry of entries) {
     const view = toRuleListEntry(entry);
-    const haystack = `${view.id} ${view.message} ${view.pattern} ${view.fix ?? ""}`.toLowerCase();
+    const haystack =
+      `${view.id} ${view.message} ${view.pattern ?? ""} ${view.kind ?? ""} ${view.fix ?? ""}`.toLowerCase();
     let score = 0;
     for (const token of tokens) {
       if (view.id.toLowerCase().includes(token)) score += 3;
@@ -698,11 +929,17 @@ export function handleRulesSearch(options: RulesSearchOptions = {}): RulesSearch
     let matchesExample = false;
     let exampleLines: number[] = [];
     if (exampleContent !== undefined) {
-      const matchRes = parseAndMatch(
-        view.pattern,
+      const matchRes = parseAndMatchSpec(
+        {
+          ...(view.pattern !== undefined ? { pattern: view.pattern } : {}),
+          ...(view.kind !== undefined ? { kind: view.kind } : {}),
+          ...(view.inside !== undefined ? { inside: view.inside } : {}),
+          ...(view.has !== undefined ? { has: view.has } : {}),
+          ...(view.not !== undefined ? { not: view.not } : {}),
+          ...(view.follows !== undefined ? { follows: view.follows } : {}),
+        },
         exampleContent,
         view.language ?? fallbackLang,
-        view.inside,
       );
       if (!matchRes.error && matchRes.matches.length > 0) {
         matchesExample = true;
@@ -711,12 +948,21 @@ export function handleRulesSearch(options: RulesSearchOptions = {}): RulesSearch
       }
     }
 
+    const similarity = Math.max(
+      query ? ruleSimilarity(query, view) : 0,
+      exampleContent !== undefined ? ruleSimilarity(exampleContent, view) : 0,
+    );
+    const nearDuplicate = similarity >= NEAR_DUPLICATE_THRESHOLD;
+    if (nearDuplicate) score += Math.round(similarity * 10);
+
     if (score > 0 || matchesExample) {
       scored.push({
         ...view,
         score,
         matchesExample,
         exampleLines,
+        similarity,
+        nearDuplicate,
       });
     }
   }
@@ -772,12 +1018,14 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
   const configPath = path.join(cwd, CONFIG_FILE_NAME);
   const config = loadConfig(cwd);
 
-  if (!options.pattern || options.pattern.trim().length === 0) {
+  const hasPattern = options.pattern !== undefined && options.pattern.trim().length > 0;
+  const hasKind = options.kind !== undefined && options.kind.trim().length > 0;
+  if (!hasPattern && !hasKind) {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "pattern",
-      hint: "Provide a non-empty ast-grep pattern, e.g. --pattern 'eval($$$)'.",
-      message: "Rule pattern must not be empty.",
+      hint: "Provide an ast-grep pattern (e.g. --pattern 'eval($$$)') or a node kind (--kind call_expression).",
+      message: "Rule needs a pattern or a kind.",
     });
   }
 
@@ -851,9 +1099,13 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
     severity,
     penalty,
     action,
-    pattern: options.pattern.trim(),
+    ...(hasPattern ? { pattern: options.pattern!.trim() } : {}),
+    ...(hasKind ? { kind: options.kind!.trim() } : {}),
     ...(language ? { language } : {}),
     ...(options.inside !== undefined ? { inside: options.inside } : {}),
+    ...(options.has !== undefined ? { has: options.has } : {}),
+    ...(options.not !== undefined ? { not: options.not } : {}),
+    ...(options.follows !== undefined ? { follows: options.follows } : {}),
     ...(options.fix !== undefined && options.fix.trim().length > 0
       ? { fix: options.fix.trim() }
       : {}),
@@ -904,8 +1156,8 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "pattern",
-      hint: `Fix the ast-grep pattern syntax: ${patternErrorCheck.error ?? "parse failed"}.`,
-      message: `Pattern "${candidateRule.pattern}" failed to parse: ${patternErrorCheck.error ?? "invalid pattern"}.`,
+      hint: `Fix the ast-grep pattern/relation syntax: ${patternErrorCheck.error ?? "parse failed"}.`,
+      message: `Rule "${candidateRule.id}" failed to parse: ${patternErrorCheck.error ?? "invalid matcher"}.`,
     });
   }
 
@@ -916,8 +1168,10 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
   const nextYaml = appendRuleToYamlText(originalYaml, candidateRule);
   assertYamlValidates(nextYaml, configPath);
 
-  const snippetPreview = nextYaml.trimEnd().split("\n").slice(-10).join("\n");
-  const configDiff = `+ # Added under rules: in ${CONFIG_FILE_NAME}\n${snippetPreview}`;
+  const configDiff = generateUnifiedDiff(originalYaml, nextYaml, {
+    fromLabel: `a/${CONFIG_FILE_NAME}`,
+    toLabel: `b/${CONFIG_FILE_NAME}`,
+  });
   const filesToCreate = filesToWrite.map((f) => f.relPath);
   const undoCommand = `perfgym rules remove ${options.id} --yes`;
 
@@ -1015,7 +1269,7 @@ export function handleRulesTest(options: RulesTestOptions): RulesTestOutcome {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "pattern",
-      hint: `Fix pattern "${found.rule.pattern}": ${patternError.error ?? "parse failed"}.`,
+      hint: `Fix rule "${found.rule.id}": ${patternError.error ?? "parse failed"}.`,
       message: `Rule "${options.id}" failed to parse fixture ${patternError.fixture}: ${patternError.error ?? "invalid pattern"}.`,
     });
   }
@@ -1104,19 +1358,298 @@ export async function handleRulesTrial(
   return outcome;
 }
 
+const PACK_RULES_REL = path.join("packages", "linter", "src", "defaults", "rules.yaml");
+const PACK_FIXTURES_REL = path.join("packages", "linter", "tests", "fixtures");
+const PACK_RULE_SECTION = "# --- Promoted project rules (perfgym rules promote --to pack) ---";
+
+/** Walk up from `start` until a PerfGym checkout (the built-in pack) is found. */
+export function findPerfgymCheckoutRoot(start: string): string | null {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, PACK_RULES_REL))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+function describeRuleFields(rule: AstRule): string[] {
+  return [
+    `id: ${rule.id}`,
+    `message: ${rule.message}`,
+    `severity: ${rule.severity}${rule.severityFloor !== undefined ? ` (floor ${rule.severityFloor})` : ""}`,
+    `penalty: ${rule.penalty}`,
+    `action: ${rule.action ?? "penalize"}`,
+    ...(rule.tier !== undefined ? [`tier: ${rule.tier}`] : []),
+    ...(rule.pattern !== undefined ? [`pattern: ${rule.pattern}`] : []),
+    ...(rule.kind !== undefined ? [`kind: ${rule.kind}`] : []),
+    ...(rule.inside !== undefined ? [`inside: ${[rule.inside].flat().join(", ")}`] : []),
+    ...(rule.has !== undefined ? [`has: ${[rule.has].flat().join(", ")}`] : []),
+    ...(rule.not !== undefined ? [`not: ${[rule.not].flat().join(", ")}`] : []),
+    ...(rule.follows !== undefined ? [`follows: ${[rule.follows].flat().join(", ")}`] : []),
+  ];
+}
+
+function sideBySide(
+  leftLabel: string,
+  left: readonly string[],
+  rightLabel: string,
+  right: readonly string[],
+): string {
+  const width = Math.max(leftLabel.length, ...left.map((l) => l.length)) + 2;
+  const rows: string[] = [`${leftLabel.padEnd(width)}| ${rightLabel}`];
+  rows.push(`${"-".repeat(width)}| ${"-".repeat(rightLabel.length)}`);
+  const count = Math.max(left.length, right.length);
+  for (let i = 0; i < count; i += 1) {
+    rows.push(`${(left[i] ?? "").padEnd(width)}| ${right[i] ?? ""}`);
+  }
+  return rows.join("\n");
+}
+
+function appendRuleToPackYaml(packYaml: string, rule: AstRule): string {
+  const block = stringifyYaml([buildRuleYamlNode(rule)])
+    .trimEnd()
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n");
+  const hasSection = packYaml.includes(PACK_RULE_SECTION);
+  const thresholdsIndex = packYaml.search(/^thresholds:/m);
+  const before = thresholdsIndex === -1 ? packYaml.trimEnd() : packYaml.slice(0, thresholdsIndex);
+  // Do not stack a second blank line when the catalog already ends with one.
+  const lead = before.endsWith("\n\n") || before.endsWith("\n") ? "" : "\n";
+  const insertion = hasSection ? `${block}\n` : `${lead}  ${PACK_RULE_SECTION}\n${block}\n`;
+  if (thresholdsIndex === -1) {
+    return `${before}\n${insertion}`;
+  }
+  return `${before}${insertion}${packYaml.slice(thresholdsIndex)}`;
+}
+
+function renderPackTestStub(id: string): string {
+  return `/**
+ * Generated by \`perfgym rules promote --to pack\` for rule \`${id}\`.
+ * Runs every fixture in this folder against the built-in preset rule.
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import * as path from "node:path";
+import { loadDefaultRules, parseAndMatchSpec } from "../../../src/index.js";
+
+const RULE_ID = "${id}";
+const rule = loadDefaultRules().find((candidate) => candidate.id === RULE_ID);
+const fixtureFiles = readdirSync(import.meta.dirname).filter((name) =>
+  /^(bad|good|edge-flag|edge-clean)\\./.test(name),
+);
+
+describe(\`pack rule \\\`\${RULE_ID}\\\` fixtures\`, () => {
+  it("is present in the built-in preset", () => {
+    expect(rule).toBeDefined();
+  });
+
+  for (const name of fixtureFiles) {
+    const expectation =
+      name.startsWith("bad") || name.startsWith("edge-flag") ? "catch" : "clean";
+    it(\`\${name} must \${expectation}\`, () => {
+      const content = readFileSync(path.join(import.meta.dirname, name), "utf8");
+      const language = rule?.language ?? "typescript";
+      const result = parseAndMatchSpec(rule ?? {}, content, language);
+      expect(result.error).toBeUndefined();
+      expect(result.matches.length > 0).toBe(expectation === "catch");
+    });
+  }
+});
+`;
+}
+
+function handleRulesPromoteToPack(
+  options: RulesPromoteOptions,
+  cwd: string,
+): RulesPromotePackOutcome {
+  const checkoutRoot = findPerfgymCheckoutRoot(cwd);
+  if (checkoutRoot === null) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "to",
+      hint: "Run this inside the PerfGym repository, or use '--to error' to enforce the rule in this project.",
+      message: `Not inside a PerfGym checkout: could not find ${PACK_RULES_REL.split(path.sep).join("/")} above ${cwd}.`,
+    });
+  }
+
+  const configPath = path.join(cwd, CONFIG_FILE_NAME);
+  const config = loadConfig(cwd);
+  const entries = resolveConfigRulesWithSource(config, configPath, true);
+  const found = entries.find((e) => e.rule.id === options.id);
+  if (!found) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: `Add "${options.id}" first or run 'perfgym rules list'.`,
+      message: `Rule "${options.id}" not found in config or presets.`,
+    });
+  }
+  const rule = found.rule;
+
+  if (rule.enabled === false) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: `Enable it first with 'perfgym rules override ${options.id} --enabled true --yes'.`,
+      message: `Rule "${options.id}" is disabled; a disabled rule cannot join the built-in pack.`,
+    });
+  }
+
+  if (rule.tier === "type-aware") {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "to",
+      hint: "Use '--to error' for this project; type-aware rules join the pack with Map 21.",
+      message: `Type-aware rule "${options.id}" cannot join the built-in pack yet (until the Map 21 ticket).`,
+    });
+  }
+
+  const packAbsPath = path.join(checkoutRoot, PACK_RULES_REL);
+  const packYaml = fs.readFileSync(packAbsPath, "utf8");
+  const packRule = loadDefaultRules().find((candidate) => candidate.id === options.id);
+  if (packRule) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: "Use '--to error' to tune it for this project, or pick a new id.",
+      message: [
+        `Rule "${options.id}" already exists in the built-in pack. Refusing to duplicate it.`,
+        "",
+        sideBySide(
+          "project",
+          describeRuleFields(rule),
+          "pack",
+          describeRuleFields(packRule),
+        ),
+      ].join("\n"),
+    });
+  }
+
+  const sourceFixturesAbs = path.join(cwd, RULES_DIR_NAME, options.id);
+  if (!fs.existsSync(sourceFixturesAbs) || !fs.statSync(sourceFixturesAbs).isDirectory()) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "fixtures",
+      hint: `Create fixtures first with 'perfgym rules add --id ${options.id} ...' or place them in ${path.join(RULES_DIR_NAME, options.id)}/.`,
+      message: `No fixtures found for "${options.id}" in ${path.join(RULES_DIR_NAME, options.id)}/.`,
+    });
+  }
+  const fixtureNames = fs
+    .readdirSync(sourceFixturesAbs)
+    .filter((name) => fs.statSync(path.join(sourceFixturesAbs, name)).isFile())
+    .sort();
+  if (fixtureNames.length === 0) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "fixtures",
+      hint: `Add at least one bad/good fixture in ${path.join(RULES_DIR_NAME, options.id)}/.`,
+      message: `Fixture folder for "${options.id}" is empty.`,
+    });
+  }
+
+  const targetFixturesAbs = path.join(checkoutRoot, PACK_FIXTURES_REL, options.id);
+  if (fs.existsSync(targetFixturesAbs)) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "fixtures",
+      hint: `Remove or rename ${path.relative(checkoutRoot, targetFixturesAbs)} before promoting.`,
+      message: `Pack fixture folder already exists: ${path.relative(checkoutRoot, targetFixturesAbs)}.`,
+    });
+  }
+
+  const nextPackYaml = appendRuleToPackYaml(packYaml, rule);
+  // Validate the whole catalog (schema + duplicate ids) before touching disk.
+  const parsedPack = parseRules(nextPackYaml);
+  if (!parsedPack.some((candidate) => candidate.id === options.id)) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "to",
+      hint: "Report this as a bug: the pack append did not produce a readable rule.",
+      message: `Appending "${options.id}" to the pack did not round-trip.`,
+    });
+  }
+
+  const filesToMove: PackFixtureMove[] = fixtureNames.map((name) => ({
+    from: path.join(RULES_DIR_NAME, options.id, name),
+    to: path.join(PACK_FIXTURES_REL, options.id, name),
+  }));
+  const testStubRel = path.join(PACK_FIXTURES_REL, options.id, "rule.test.ts");
+  const configDiff = generateUnifiedDiff(packYaml, nextPackYaml, {
+    fromLabel: `a/${PACK_RULES_REL.split(path.sep).join("/")}`,
+    toLabel: `b/${PACK_RULES_REL.split(path.sep).join("/")}`,
+  });
+
+  const bump = {
+    level: "minor" as const,
+    reason:
+      "new pack rule -> minor (message-only changes -> patch; pattern/severity changes -> major)",
+  };
+  const nextSteps = [
+    `1. Review the diff: git -C ${checkoutRoot} diff -- ${PACK_RULES_REL.split(path.sep).join("/")} ${PACK_FIXTURES_REL.split(path.sep).join("/")}`,
+    `2. Run the pack tests: pnpm --dir ${checkoutRoot} test`,
+    "3. Bump the version by hand in package.json (minor for this new rule).",
+    `4. Commit: git -C ${checkoutRoot} add packages/linter/src/defaults/rules.yaml packages/linter/tests/fixtures/${options.id} && git -C ${checkoutRoot} commit -m "feat(rules): promote ${options.id} to the built-in pack"`,
+    "5. Open a PR for review.",
+  ];
+  const undoCommand = `git -C ${checkoutRoot} checkout -- ${PACK_RULES_REL.split(path.sep).join("/")} ${PACK_FIXTURES_REL.split(path.sep).join("/")}/${options.id} ${path.join(RULES_DIR_NAME, options.id).split(path.sep).join("/")}`;
+
+  const applyWrite = options.yes === true && options.dryRun !== true;
+  if (!applyWrite) {
+    return {
+      status: "preview",
+      dryRun: true,
+      id: options.id,
+      to: "pack",
+      checkoutRoot,
+      packRulePath: PACK_RULES_REL.split(path.sep).join("/"),
+      fixturesSource: path.join(RULES_DIR_NAME, options.id).split(path.sep).join("/"),
+      fixturesTarget: path.join(PACK_FIXTURES_REL, options.id).split(path.sep).join("/"),
+      configDiff,
+      filesToMove,
+      testStubPath: testStubRel.split(path.sep).join("/"),
+      bump,
+      nextSteps,
+      message: `Preview: would promote "${options.id}" into the built-in pack (nothing written).`,
+      undoCommand,
+    };
+  }
+
+  fs.writeFileSync(packAbsPath, nextPackYaml, "utf8");
+  fs.mkdirSync(targetFixturesAbs, { recursive: true });
+  for (const name of fixtureNames) {
+    fs.copyFileSync(path.join(sourceFixturesAbs, name), path.join(targetFixturesAbs, name));
+  }
+  fs.rmSync(sourceFixturesAbs, { recursive: true, force: true });
+  fs.writeFileSync(path.join(checkoutRoot, testStubRel), renderPackTestStub(options.id), "utf8");
+
+  return {
+    status: "promoted",
+    dryRun: false,
+    id: options.id,
+    to: "pack",
+    checkoutRoot,
+    packRulePath: PACK_RULES_REL.split(path.sep).join("/"),
+    fixturesSource: path.join(RULES_DIR_NAME, options.id).split(path.sep).join("/"),
+    fixturesTarget: path.join(PACK_FIXTURES_REL, options.id).split(path.sep).join("/"),
+    configDiff,
+    filesToMove,
+    testStubPath: testStubRel.split(path.sep).join("/"),
+    bump,
+    nextSteps,
+    message: `Promoted "${options.id}" into the built-in pack (${PACK_RULES_REL.split(path.sep).join("/")}). Nothing was committed and package.json was not bumped.`,
+    undoCommand,
+  };
+}
+
 export function handleRulesPromote(options: RulesPromoteOptions): RulesPromoteOutcome {
   const cwd = options.cwd ?? process.cwd();
   validateDryRunAndYes(options.dryRun, options.yes);
   validateRuleIdOrThrow(options.id);
 
   if (options.to === "pack") {
-    throw new RuleValidationError({
-      code: ERR_RULE_VALIDATION,
-      field: "to",
-      hint: "Use '--to error' in v0 to enforce this rule in .perfgym.yaml; '--to pack' graduation ships in v1 (#137).",
-      message:
-        'Promoting to a shared pack ("--to pack") is not yet available in v0 (pending v1 structural/type-aware graduation).',
-    });
+    return handleRulesPromoteToPack(options, cwd);
   }
 
   if (options.to !== "error") {
@@ -1171,6 +1704,102 @@ export function handleRulesPromote(options: RulesPromoteOptions): RulesPromoteOu
     newSeverity: "error",
     configPath: CONFIG_FILE_NAME,
     message: `Promoted "${options.id}" to error in ${CONFIG_FILE_NAME}.`,
+    undoCommand,
+  };
+}
+
+export function handleRulesOverride(options: RulesOverrideOptions): RulesOverrideOutcome {
+  const cwd = options.cwd ?? process.cwd();
+  validateDryRunAndYes(options.dryRun, options.yes);
+  validateRuleIdOrThrow(options.id);
+
+  const patch: Record<string, unknown> = {};
+  if (options.severity !== undefined) patch.severity = options.severity;
+  if (options.severityFloor !== undefined) patch.severity_floor = options.severityFloor;
+  if (options.penalty !== undefined) patch.penalty = options.penalty;
+  if (options.action !== undefined) patch.action = options.action;
+  if (options.message !== undefined) patch.message = options.message;
+  if (options.fix !== undefined) patch.fix = options.fix;
+  if (options.enabled !== undefined) patch.enabled = options.enabled;
+  if (options.tier !== undefined) patch.tier = options.tier;
+  if (options.pattern !== undefined) patch.pattern = options.pattern;
+  if (options.kind !== undefined) patch.kind = options.kind;
+  if (options.inside !== undefined) patch.inside = options.inside;
+  if (options.has !== undefined) patch.has = options.has;
+  if (options.not !== undefined) patch.not = options.not;
+  if (options.follows !== undefined) patch.follows = options.follows;
+
+  if (Object.keys(patch).length === 0) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "override",
+      hint: "Pass at least one field, e.g. --penalty 10 or --severity warning.",
+      message: "Nothing to override: no override fields were provided.",
+    });
+  }
+
+  const configPath = path.join(cwd, CONFIG_FILE_NAME);
+  const config = loadConfig(cwd);
+  const entries = resolveConfigRulesWithSource(config, configPath, true);
+  const found = entries.find((e) => e.rule.id === options.id);
+  if (!found) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: `Run 'perfgym rules list' to see available rule ids.`,
+      message: `Rule "${options.id}" not found in config or presets.`,
+    });
+  }
+
+  const originalYaml = fs.readFileSync(configPath, "utf8");
+  const { yaml: nextYaml, created } = upsertRuleOverrideInYamlText(originalYaml, options.id, patch);
+  const nextEntries = resolveUpdatedYaml(nextYaml, configPath);
+  const effective = nextEntries.find((e) => e.rule.id === options.id);
+  if (!effective) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: "The override disabled the rule; re-enable it with --enabled true.",
+      message: `Rule "${options.id}" is not active after the override.`,
+    });
+  }
+
+  const configDiff = generateUnifiedDiff(originalYaml, nextYaml, {
+    fromLabel: `a/${CONFIG_FILE_NAME}`,
+    toLabel: `b/${CONFIG_FILE_NAME}`,
+  });
+  const changedKeys = Object.keys(patch);
+  const undoCommand = `git checkout -- ${CONFIG_FILE_NAME}`;
+  const action = created ? "add override for" : "update override of";
+
+  if (options.yes !== true || options.dryRun === true) {
+    return {
+      status: "preview",
+      dryRun: true,
+      id: options.id,
+      created,
+      changedKeys,
+      previousRule: toRuleListEntry(found),
+      effectiveRule: toRuleListEntry(effective),
+      configPath: CONFIG_FILE_NAME,
+      configDiff,
+      message: `Preview: would ${action} "${options.id}" (${changedKeys.join(", ")}) in ${CONFIG_FILE_NAME}.`,
+      undoCommand,
+    };
+  }
+
+  fs.writeFileSync(configPath, nextYaml, "utf8");
+  return {
+    status: "updated",
+    dryRun: false,
+    id: options.id,
+    created,
+    changedKeys,
+    previousRule: toRuleListEntry(found),
+    effectiveRule: toRuleListEntry(effective),
+    configPath: CONFIG_FILE_NAME,
+    configDiff,
+    message: `Updated "${options.id}" via a per-id override (${changedKeys.join(", ")}) in ${CONFIG_FILE_NAME}.`,
     undoCommand,
   };
 }

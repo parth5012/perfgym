@@ -12,7 +12,11 @@ export interface AstRule {
   severity: RuleSeverity;
   severityFloor?: RuleSeverity;
   penalty: number;
-  pattern: string;
+  /**
+   * Code shape to match. Optional since #137: a structural rule may select by
+   * `kind` and relations alone. At least one of `pattern` / `kind` is required.
+   */
+  pattern?: string;
   action?: "disqualify" | "penalize";
   language?: string;
   enabled?: boolean;
@@ -22,6 +26,14 @@ export interface AstRule {
    * without encoding brittle multi-statement block shapes.
    */
   inside?: string | string[];
+  /** Structural tier (#137): required node kind (ast-grep `kind`). */
+  kind?: string;
+  /** Structural tier (#137): the match must contain one of these kinds. */
+  has?: string | string[];
+  /** Structural tier (#137): the match must NOT contain one of these kinds. */
+  not?: string | string[];
+  /** Structural tier (#137): the match must directly follow one of these kinds. */
+  follows?: string | string[];
   fix?: string;
   tier?: RuleTier;
   provisional?: boolean;
@@ -39,6 +51,10 @@ export interface RuleOverride {
   language?: string;
   enabled?: boolean;
   inside?: string | string[];
+  kind?: string;
+  has?: string | string[];
+  not?: string | string[];
+  follows?: string | string[];
   fix?: string;
   tier?: RuleTier;
   provisional?: boolean;

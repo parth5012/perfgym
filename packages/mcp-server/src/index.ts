@@ -40,6 +40,7 @@ import {
 import {
   formatRulesAddMarkdown,
   formatRulesListMarkdown,
+  formatRulesOverrideMarkdown,
   formatRulesPromoteMarkdown,
   formatRulesRemoveMarkdown,
   formatRulesSearchMarkdown,
@@ -272,7 +273,11 @@ export const PERFGYM_TOOLS: McpTool[] = [
         },
         pattern: {
           type: "string",
-          description: "ast-grep pattern to match",
+          description: "ast-grep pattern to match (optional when kind is given)",
+        },
+        kind: {
+          type: "string",
+          description: "Structural tier: required AST node kind (e.g. await_expression)",
         },
         message: {
           type: "string",
@@ -326,13 +331,28 @@ export const PERFGYM_TOOLS: McpTool[] = [
           items: { type: "string" },
           description: "Optional enclosing AST node kinds for ast-grep inside matching",
         },
+        has: {
+          type: "array",
+          items: { type: "string" },
+          description: "Structural tier: the match must contain one of these AST kinds",
+        },
+        not: {
+          type: "array",
+          items: { type: "string" },
+          description: "Structural tier: the match must NOT contain one of these AST kinds",
+        },
+        follows: {
+          type: "array",
+          items: { type: "string" },
+          description: "Structural tier: the match must follow a sibling of one of these AST kinds",
+        },
         dryRun: {
           type: "boolean",
           description: "Preview only when true or omitted (default: true). Pass false to write files and update .perfgym.yaml.",
         },
         format: FORMAT_PROPERTY,
       },
-      required: ["id", "pattern", "message", "bad"],
+      required: ["id", "message", "bad"],
     },
   },
   {
@@ -372,7 +392,8 @@ export const PERFGYM_TOOLS: McpTool[] = [
   },
   {
     name: "perfgym_rules_promote",
-    description: "Promotes a local rule severity (--to error supported in v0; --to pack returns v1-pending guidance).",
+    description:
+      "Turns a rule on for real: --to error enforces it in this project; --to pack graduates it into the built-in pack (requires a PerfGym checkout and yes:true to write).",
     inputSchema: {
       type: "object",
       properties: {
@@ -383,15 +404,76 @@ export const PERFGYM_TOOLS: McpTool[] = [
         to: {
           type: "string",
           enum: ["error", "pack"],
-          description: 'Promotion target: "error" (v0) or "pack" (pending v1)',
+          description: 'Promotion target: "error" (this project) or "pack" (built-in pack)',
         },
         dryRun: {
           type: "boolean",
-          description: "When true, preview promotion without updating .perfgym.yaml",
+          description: "When true, preview promotion without writing",
         },
         format: FORMAT_PROPERTY,
       },
       required: ["id", "to"],
+    },
+  },
+  {
+    name: "perfgym_rules_override",
+    description:
+      "Changes selected fields of a rule through one per-id override entry, keeping every other field inherited from the preset (defaults to a preview; pass yes:true to write).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Rule identifier to override" },
+        severity: {
+          type: "string",
+          enum: ["warning", "error"],
+          description: "New severity for the rule",
+        },
+        severityFloor: {
+          type: "string",
+          enum: ["warning", "error"],
+          description: "New minimum severity floor",
+        },
+        penalty: { type: "number", description: "New numeric penalty weight" },
+        action: {
+          type: "string",
+          enum: ["penalize", "disqualify"],
+          description: "New fitness action when the rule matches",
+        },
+        message: { type: "string", description: "New violation message" },
+        fix: { type: "string", description: "New suggested fix" },
+        enabled: { type: "boolean", description: "true to enable, false to disable" },
+        tier: {
+          type: "string",
+          enum: ["pattern", "structural", "type-aware"],
+          description: "New rule tier",
+        },
+        pattern: { type: "string", description: "New ast-grep pattern" },
+        kind: { type: "string", description: "New structural node kind" },
+        inside: {
+          type: "array",
+          items: { type: "string" },
+          description: "New enclosing AST node kind(s)",
+        },
+        has: {
+          type: "array",
+          items: { type: "string" },
+          description: "New required descendant kind(s)",
+        },
+        not: {
+          type: "array",
+          items: { type: "string" },
+          description: "New forbidden descendant kind(s)",
+        },
+        follows: {
+          type: "array",
+          items: { type: "string" },
+          description: "New preceding sibling kind(s)",
+        },
+        dryRun: { type: "boolean", description: "Preview only when true (default)" },
+        yes: { type: "boolean", description: "Write the override when true" },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
     },
   },
   {
@@ -931,7 +1013,8 @@ export class PerfGymMcpServer {
           const dryRun = args.dryRun !== false;
           const outcome = coordinator.handleRulesAdd({
             id: typeof args.id === "string" ? args.id : "",
-            pattern: typeof args.pattern === "string" ? args.pattern : "",
+            ...(typeof args.pattern === "string" ? { pattern: args.pattern } : {}),
+            ...(typeof args.kind === "string" ? { kind: args.kind } : {}),
             message: typeof args.message === "string" ? args.message : "",
             bad: typeof args.bad === "string" ? args.bad : "",
             ...(typeof args.good === "string" ? { good: args.good } : {}),
@@ -946,6 +1029,9 @@ export class PerfGymMcpServer {
             ...(typeof args.language === "string" ? { language: args.language } : {}),
             ...(typeof args.tier === "string" ? { tier: args.tier as RuleTier } : {}),
             ...(Array.isArray(args.inside) ? { inside: args.inside as string[] } : {}),
+            ...(Array.isArray(args.has) ? { has: args.has as string[] } : {}),
+            ...(Array.isArray(args.not) ? { not: args.not as string[] } : {}),
+            ...(Array.isArray(args.follows) ? { follows: args.follows as string[] } : {}),
             dryRun,
             yes: !dryRun,
           });
@@ -990,16 +1076,60 @@ export class PerfGymMcpServer {
 
       case "perfgym_rules_promote": {
         return this.withRulesCoordinator(formatter, async (coordinator) => {
+          // Pack graduation is a repo-wide change: preview unless the caller
+          // explicitly passes dryRun:false. The project-level promotion keeps
+          // its v0 default (apply unless dryRun:true).
+          const isPack = args.to === "pack";
+          const dryRun = isPack ? args.dryRun !== false : args.dryRun === true;
+          const yes = isPack ? args.dryRun === false : args.dryRun !== true;
           const outcome = coordinator.handleRulesPromote({
             id: typeof args.id === "string" ? args.id : "",
             to: typeof args.to === "string" ? args.to : "",
-            dryRun: args.dryRun === true,
-            yes: args.dryRun !== true,
+            dryRun,
+            yes,
           });
           return {
             text:
               formatter.format === "markdown"
                 ? formatRulesPromoteMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_override": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const yes = args.yes === true || args.dryRun === false;
+          const dryRun = args.dryRun === true ? true : !yes;
+          const outcome = coordinator.handleRulesOverride({
+            id: typeof args.id === "string" ? args.id : "",
+            ...(typeof args.severity === "string"
+              ? { severity: args.severity as RuleSeverity }
+              : {}),
+            ...(typeof args.severityFloor === "string"
+              ? { severityFloor: args.severityFloor as RuleSeverity }
+              : {}),
+            ...(typeof args.penalty === "number" ? { penalty: args.penalty } : {}),
+            ...(typeof args.action === "string"
+              ? { action: args.action as "disqualify" | "penalize" }
+              : {}),
+            ...(typeof args.message === "string" ? { message: args.message } : {}),
+            ...(typeof args.fix === "string" ? { fix: args.fix } : {}),
+            ...(typeof args.enabled === "boolean" ? { enabled: args.enabled } : {}),
+            ...(typeof args.tier === "string" ? { tier: args.tier as RuleTier } : {}),
+            ...(typeof args.pattern === "string" ? { pattern: args.pattern } : {}),
+            ...(typeof args.kind === "string" ? { kind: args.kind } : {}),
+            ...(Array.isArray(args.inside) ? { inside: args.inside as string[] } : {}),
+            ...(Array.isArray(args.has) ? { has: args.has as string[] } : {}),
+            ...(Array.isArray(args.not) ? { not: args.not as string[] } : {}),
+            ...(Array.isArray(args.follows) ? { follows: args.follows as string[] } : {}),
+            dryRun,
+            yes,
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesOverrideMarkdown(outcome)
                 : JSON.stringify(outcome, null, 2),
           };
         });

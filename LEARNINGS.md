@@ -211,3 +211,11 @@
 
 
 
+
+### 49. ast-grep `has`/`inside` Default to Neighbor Stop; Deep Relations Need `stopBy: end`
+* **Problem**: A structural rule `{ kind: "for_in_statement", has: { kind: "await_expression" } }` matched nothing, because an await nested in the loop's statement block is not an immediate child. The same default silently weakened `not: { has: ... }` (it excluded nothing).
+* **Solution**: Set `stopBy: "end"` on `inside`, `has` and the negated `has` inside `not` when compiling a matcher spec. Keep `follows` at the default (immediate preceding sibling) so "directly follows" stays precise.
+
+### 50. Partial Rule Overrides Must Merge, Never Rebuild the Rule
+* **Problem**: Changing one field of a preset rule by copying the whole rule into `.perfgym.yaml` silently drops inherited fields (`action: disqualify`, `severityFloor`, `language`), so a penalty tweak could disarm a disqualifier in lint, step and run at once.
+* **Solution**: `perfgym rules override` writes only the requested keys as a per-id entry; `mergeRuleOverride` keeps every inherited field. Regression tests assert the resolved rule (the shared `loadConfig` + `resolveConfigRules` path used by lint/step/run) still disqualifies.

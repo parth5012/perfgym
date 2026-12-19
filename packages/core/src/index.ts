@@ -152,6 +152,10 @@ export interface PerfGymConfig {
     language?: string;
     enabled?: boolean;
     inside?: string | string[];
+    kind?: string;
+    has?: string | string[];
+    not?: string | string[];
+    follows?: string | string[];
     fix?: string;
     tier?: "pattern" | "structural" | "type-aware";
     provisional?: boolean;

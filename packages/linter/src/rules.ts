@@ -59,16 +59,26 @@ export const RuleSchema = z
     severity_floor: SeverityEnum.optional(),
     penalty: z.number().min(0).finite(),
     action: z.enum(["disqualify", "penalize"]).optional(),
-    pattern: z.string().min(1),
+    pattern: z.string().min(1).optional(),
     language: z.string().optional(),
     enabled: z.boolean().optional(),
     inside: z.union([z.string(), z.array(z.string())]).optional(),
+    kind: z.string().min(1).optional(),
+    has: z.union([z.string(), z.array(z.string())]).optional(),
+    not: z.union([z.string(), z.array(z.string())]).optional(),
+    follows: z.union([z.string(), z.array(z.string())]).optional(),
     fix: z.string().optional(),
     tier: TierEnum.optional(),
     provisional: z.boolean().optional(),
   })
   .superRefine((rule, ctx) => {
     validateFloorConflict(rule, ctx);
+    if (rule.pattern === undefined && rule.kind === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Rule "${rule.id}" needs a pattern or a kind to match.`,
+      });
+    }
     const floor = normaliseFloor(rule.severityFloor, rule.severity_floor);
     if (floor !== undefined && SEVERITY_RANK[rule.severity] < SEVERITY_RANK[floor]) {
       ctx.addIssue({
@@ -104,6 +114,10 @@ export const RuleOverrideSchema = z
     language: z.string().optional(),
     enabled: z.boolean().optional(),
     inside: z.union([z.string(), z.array(z.string())]).optional(),
+    kind: z.string().min(1).optional(),
+    has: z.union([z.string(), z.array(z.string())]).optional(),
+    not: z.union([z.string(), z.array(z.string())]).optional(),
+    follows: z.union([z.string(), z.array(z.string())]).optional(),
     fix: z.string().optional(),
     tier: TierEnum.optional(),
     provisional: z.boolean().optional(),
@@ -316,6 +330,10 @@ function mergeRuleOverride(
     ...(override.pattern !== undefined ? { pattern: override.pattern } : {}),
     ...(override.language !== undefined ? { language: override.language } : {}),
     ...(override.inside !== undefined ? { inside: override.inside } : {}),
+    ...(override.kind !== undefined ? { kind: override.kind } : {}),
+    ...(override.has !== undefined ? { has: override.has } : {}),
+    ...(override.not !== undefined ? { not: override.not } : {}),
+    ...(override.follows !== undefined ? { follows: override.follows } : {}),
     ...(override.enabled !== undefined ? { enabled: override.enabled } : {}),
     ...(override.fix !== undefined ? { fix: override.fix } : {}),
     ...(override.tier !== undefined ? { tier: override.tier } : {}),
@@ -398,7 +416,7 @@ export function resolveRulesWithSource(
         override.message !== undefined &&
         override.severity !== undefined &&
         override.penalty !== undefined &&
-        override.pattern !== undefined
+        (override.pattern !== undefined || override.kind !== undefined)
       ) {
         const issueMsg = fullRule.error.issues.map((i) => i.message).join("; ");
         throw configError(configPath, `Invalid rule "${override.id}" in ${sourceLabel}: ${issueMsg}`);
@@ -408,7 +426,7 @@ export function resolveRulesWithSource(
       throw configError(
         configPath,
         `Unknown rule id "${override.id}" in ${sourceLabel} (not found in extended presets: ${extendsContext}). ` +
-          "Provide a full rule definition (id, message, severity, penalty, pattern) to add a new custom rule.",
+          "Provide a full rule definition (id, message, severity, penalty, pattern or kind) to add a new custom rule.",
       );
     }
   };
