@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -191,5 +200,66 @@ describe("Python lint pack (perfgym:python-lint)", () => {
     expect(version).toBeTruthy();
     const ruffConfig = readFileSync(path.join(packDir, "ruff.base.toml"), "utf8");
     expect(ruffConfig).toContain(`required-version = ">=${version}"`);
+  });
+
+  it("falls back to the shipped guards when a shadowing ast_guards module lacks the API", () => {
+    const shadowDir = mkdtempSync(path.join(tmpdir(), "perfgym-shadow-"));
+    try {
+      writeFileSync(path.join(shadowDir, "ast_guards.py"), "SHADOW = True\n");
+      const out = execFileSync(
+        pythonBin,
+        [
+          "-c",
+          [
+            "import json, perfgym_py_guards as g",
+            "hits = g.scan_source('session.commit()\\n', 'app/routes.py')",
+            "print(json.dumps([h.rule_id for h in hits]))",
+          ].join("\n"),
+        ],
+        {
+          cwd: shadowDir,
+          env: { ...process.env, PYTHONPATH: packDir },
+          encoding: "utf8",
+          timeout: 10000,
+        },
+      );
+      expect(JSON.parse(out)).toEqual(["py-commit-outside-owner"]);
+    } finally {
+      rmSync(shadowDir, { recursive: true, force: true });
+    }
+  });
+
+  it("normalizes orphan pin comments so update-ruff converges on the second run", () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "perfgym-pin-"));
+    try {
+      mkdirSync(path.join(tempDir, "scripts"));
+      mkdirSync(path.join(tempDir, "perfgym_py_guards"));
+      copyFileSync(
+        path.join(packDir, "scripts/update_ruff.py"),
+        path.join(tempDir, "scripts/update_ruff.py"),
+      );
+      copyFileSync(
+        path.join(packDir, "perfgym_py_guards/_ruff_pin.py"),
+        path.join(tempDir, "perfgym_py_guards/_ruff_pin.py"),
+      );
+      const configPath = path.join(tempDir, "ruff.base.toml");
+      const source = readFileSync(path.join(packDir, "ruff.base.toml"), "utf8");
+      expect(source).toMatch(/^# ruff pin/m);
+      // Keep the generated marker but drop the required-version line: an orphan block.
+      writeFileSync(configPath, source.replace(/^required-version = .*\n/m, ""));
+      const script = path.join(tempDir, "scripts/update_ruff.py");
+
+      const first = spawnSync(pythonBin, [script], { encoding: "utf8", timeout: 15000 });
+      expect(first.status).toBe(0);
+      const afterFirst = readFileSync(configPath, "utf8");
+      expect(afterFirst.match(/^required-version = /gm)?.length).toBe(1);
+      expect(afterFirst.match(/^# ruff pin/gm)?.length).toBe(1);
+
+      const second = spawnSync(pythonBin, [script], { encoding: "utf8", timeout: 15000 });
+      expect(second.status).toBe(0);
+      expect(readFileSync(configPath, "utf8")).toBe(afterFirst);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
