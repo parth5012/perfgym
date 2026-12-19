@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,30 @@ const gateDir = path.join(repoRoot, "packages/lint-packs/templates/gate");
 const gateScript = path.join(gateDir, "perfgym_gate.py");
 const tsPackDir = path.join(repoRoot, "packages/lint-packs/typescript");
 const pyPackDir = path.join(repoRoot, "packages/lint-packs/python");
+
+// Resolve a working Python interpreter: some hosts ship a broken `python3`
+// stub (e.g. the Windows Store alias) while `python` works.
+const pythonBin =
+  ["python3", "python"].find(
+    (bin) => spawnSync(bin, ["-c", "import sys"], { encoding: "utf8", timeout: 5000 }).status === 0,
+  ) ?? "python3";
+
+// On Windows the npm `ast-grep` bin shim is a shell script that Python's
+// subprocess cannot execute. Prefer the real platform executable's directory
+// on PATH so the gate's ast-grep step runs on every host.
+function astGrepExeDir(): string | null {
+  if (process.platform !== "win32") return null;
+  const pnpmDir = path.join(repoRoot, "node_modules/.pnpm");
+  if (!existsSync(pnpmDir)) return null;
+  for (const entry of readdirSync(pnpmDir)) {
+    if (!entry.startsWith("@ast-grep+cli-win32")) continue;
+    const candidate = path.join(pnpmDir, entry, "node_modules/@ast-grep/cli-win32-x64-msvc");
+    if (existsSync(path.join(candidate, "ast-grep.exe"))) return candidate;
+  }
+  return null;
+}
+const astGrepDir = astGrepExeDir();
+if (astGrepDir) process.env.PATH = `${astGrepDir}${path.delimiter}${process.env.PATH ?? ""}`;
 
 function hasRuff(): boolean {
   const direct = spawnSync("ruff", ["--version"], { encoding: "utf8", timeout: 5000 });
@@ -29,7 +53,7 @@ function commitAll(dir: string, message: string): void {
 }
 
 function runGateCli(dir: string, extraArgs: string[] = []) {
-  return spawnSync("python3", [path.join(dir, "perfgym_gate.py"), "--root", dir, "--format", "json", ...extraArgs], {
+  return spawnSync(pythonBin, [path.join(dir, "perfgym_gate.py"), "--root", dir, "--format", "json", ...extraArgs], {
     encoding: "utf8",
     timeout: 20000,
   });
@@ -225,7 +249,7 @@ describe("Generic gate engine & templates (#121)", () => {
 
       // Normalised ./perfgym.toml works cleanly
       const cleanRel = spawnSync(
-        "python3",
+        pythonBin,
         [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--config", "./perfgym.toml", "--format", "json"],
         { encoding: "utf8" },
       );
@@ -237,7 +261,7 @@ describe("Generic gate engine & templates (#121)", () => {
         ['[[steps]]', 'name = "py-guards"', 'kind = "python-ast"', 'script = "ast_guards.py"', 'paths = ["src"]'].join("\n") + "\n",
       );
       const removedFloors = spawnSync(
-        "python3",
+        pythonBin,
         [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--config", "./perfgym.toml", "--format", "json"],
         { encoding: "utf8" },
       );
@@ -249,7 +273,7 @@ describe("Generic gate engine & templates (#121)", () => {
 
       // Invalid explicit --base-ref even without changed_lines_only Ruff step must exit 2
       const badFloorRef = spawnSync(
-        "python3",
+        pythonBin,
         [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--base-ref", "origin/missing-ref", "--format", "json"],
         { encoding: "utf8" },
       );
@@ -272,7 +296,7 @@ describe("Generic gate engine & templates (#121)", () => {
       commitAll(tmpDir, "commit dotfile floors");
       writeFileSync(path.join(pkgDir, ".floors.json"), JSON.stringify({ min_dot: 60 }));
       const dotLowered = spawnSync(
-        "python3",
+        pythonBin,
         [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--format", "json"],
         { encoding: "utf8" },
       );
@@ -293,7 +317,7 @@ describe("Generic gate engine & templates (#121)", () => {
           ].join("\n") + "\n",
         );
         const badRef = spawnSync(
-          "python3",
+          pythonBin,
           [path.join(pkgDir, "perfgym_gate.py"), "--root", pkgDir, "--base-ref", "origin/nonexistent", "--format", "json"],
           { encoding: "utf8" },
         );

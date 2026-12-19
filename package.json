@@ -66,6 +66,7 @@
   "author": "Parth (github.com/parth5012)",
   "license": "MIT",
   "devDependencies": {
+    "@ast-grep/cli": "^0.51.4",
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
