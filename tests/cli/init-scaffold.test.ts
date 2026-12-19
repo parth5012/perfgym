@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { runInit } from "../../packages/cli/src/engine.js";
 import {
   detectInitStack,
@@ -43,6 +44,27 @@ function snapshot(dir: string): Record<string, string> {
 }
 
 const sha256 = (contents: string | Buffer): string => createHash("sha256").update(contents).digest("hex");
+
+/** First Python launcher that actually runs (`python3` is a broken shim on some Windows boxes). */
+function findPython(): string | null {
+  for (const cmd of ["python3", "python"]) {
+    const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 5000 });
+    if (res.status === 0) return cmd;
+  }
+  return null;
+}
+
+function hasRuff(): boolean {
+  const direct = spawnSync("ruff", ["--version"], { encoding: "utf8", timeout: 5000 });
+  if (direct.status === 0) return true;
+  const uvx = spawnSync("uvx", ["ruff", "--version"], { encoding: "utf8", timeout: 10000 });
+  return uvx.status === 0;
+}
+
+function hasAstGrep(): boolean {
+  const res = spawnSync("ast-grep", ["--version"], { encoding: "utf8", timeout: 5000 });
+  return res.status === 0;
+}
 
 /** Files a stack's example tree carries on top of the init scaffold. */
 const expectedExampleExtras = (stack: InitStack, rel: string): boolean => {
@@ -257,4 +279,94 @@ describe("init --stack scaffolding (#123)", () => {
     expect(verification.ok).toBe(false);
     expect(verification.mismatches.map((mismatch) => mismatch.path)).toEqual(["perfgym_gate.py"]);
   });
+
+  it("treats CRLF checkouts as unchanged in the clobber check and checksum verification", () => {
+    touch("package.json", "{}");
+    expect(runInit({ cwd: testDir, stack: "typescript" }).success).toBe(true);
+
+    // Simulate a `core.autocrlf=true` checkout of the committed scaffold.
+    const rulePath = path.join(testDir, "rules", "ts-single-owner.yml");
+    const crlfRule = fs.readFileSync(rulePath, "utf8").replace(/\r?\n/g, "\r\n");
+    fs.writeFileSync(rulePath, crlfRule, "utf8");
+
+    const rerun = runInit({ cwd: testDir, stack: "typescript" });
+    expect(rerun.success).toBe(true);
+    expect((rerun.files ?? []).every((file) => file.action === "skip")).toBe(true);
+    expect(verifyManifestChecksums(testDir).ok).toBe(true);
+
+    // A CRLF manifest is not rewritten either.
+    const manifestFile = path.join(testDir, MANIFEST_PATH);
+    const crlfManifest = fs.readFileSync(manifestFile, "utf8").replace(/\r?\n/g, "\r\n");
+    fs.writeFileSync(manifestFile, crlfManifest, "utf8");
+    expect(runInit({ cwd: testDir, stack: "typescript" }).success).toBe(true);
+    expect(fs.readFileSync(manifestFile, "utf8")).toBe(crlfManifest);
+  });
+
+  it("reports the manifest path with POSIX separators on every platform", () => {
+    touch("package.json", "{}");
+    const res = runInit({ cwd: testDir, stack: "typescript", dryRun: true });
+    expect(res.manifestPath).toBe(".perfgym/manifest.toml");
+    expect(res.manifestPath).not.toContain("\\");
+  });
+
+  it("auto keeps the shared language detection when no Node/Python manifest exists", () => {
+    touch("Cargo.toml", "");
+    // No Rust lint pack exists yet, so the scaffold stays TypeScript...
+    expect(detectInitStack(testDir)).toBe("typescript");
+    // ...but the starter config matches plain `perfgym init` (rust).
+    const res = runInit({ cwd: testDir, stack: "auto", dryRun: true });
+    expect(res.stack).toBe("typescript");
+    expect(res.config?.target.language).toBe("rust");
+  });
+
+  const pythonCmd = findPython();
+  const ruffAvailable = hasRuff();
+
+  it.skipIf(pythonCmd === null || !ruffAvailable)(
+    "python: scaffolds src/ so the generated gate is green right after init",
+    () => {
+      touch("pyproject.toml", "");
+      expect(runInit({ cwd: testDir, stack: "python" }).success).toBe(true);
+      expect(fs.existsSync(path.join(testDir, "src", "__init__.py"))).toBe(true);
+
+      const res = spawnSync(pythonCmd as string, ["perfgym_gate.py", "--config", "perfgym.toml"], {
+        cwd: testDir,
+        encoding: "utf8",
+        timeout: 60000,
+      });
+      expect(res.status, res.stdout + res.stderr).toBe(0);
+      expect(res.stdout).toContain("[PASS] py-ruff");
+      expect(res.stdout).toContain("[PASS] py-ast-guards");
+    },
+  );
+
+  it("fullstack: scaffolds starter sources for both sides", () => {
+    touch("package.json", "{}");
+    touch("pyproject.toml", "");
+    expect(runInit({ cwd: testDir, stack: "fullstack" }).success).toBe(true);
+    expect(fs.existsSync(path.join(testDir, "frontend", "src", "main.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(testDir, "backend", "src", "__init__.py"))).toBe(true);
+  });
+
+  const astGrepAvailable = hasAstGrep();
+
+  it.skipIf(pythonCmd === null || !ruffAvailable || !astGrepAvailable)(
+    "fullstack: the generated gate is green right after init",
+    () => {
+      touch("package.json", "{}");
+      touch("pyproject.toml", "");
+      expect(runInit({ cwd: testDir, stack: "fullstack" }).success).toBe(true);
+
+      const res = spawnSync(pythonCmd as string, ["perfgym_gate.py", "--config", "perfgym.toml"], {
+        cwd: testDir,
+        encoding: "utf8",
+        timeout: 60000,
+        env: process.env,
+      });
+      expect(res.status, res.stdout + res.stderr).toBe(0);
+      expect(res.stdout).toContain("[PASS] frontend-ast-grep");
+      expect(res.stdout).toContain("[PASS] backend-ruff");
+      expect(res.stdout).toContain("[PASS] backend-ast-guards");
+    },
+  );
 });

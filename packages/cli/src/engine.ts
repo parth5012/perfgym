@@ -36,6 +36,7 @@ import {
   type ResolvedRuleEntry,
 } from "../../linter/src/index.js";
 import { liveSessionFor } from "./live-session.js";
+import { detectProjectLanguage, type SupportedLanguage } from "./project-language.js";
 import {
   buildScaffoldPlan,
   detectInitStack,
@@ -86,20 +87,14 @@ export interface PerfGymState {
   certification?: CertificationResult;
 }
 
-export type SupportedLanguage = "typescript" | "javascript" | "python" | "go" | "kotlin" | "rust";
-
 /**
  * Detect language of project in root directory.
+ *
+ * Re-exported from `project-language.ts` (shared with the init scaffolder);
+ * kept on this module so existing `engine.js` imports stay stable.
  */
-export function detectProjectLanguage(rootDir: string): SupportedLanguage {
-  if (fs.existsSync(path.join(rootDir, "tsconfig.json"))) return "typescript";
-  if (fs.existsSync(path.join(rootDir, "Cargo.toml"))) return "rust";
-  if (fs.existsSync(path.join(rootDir, "pyproject.toml")) || fs.existsSync(path.join(rootDir, "requirements.txt"))) return "python";
-  if (fs.existsSync(path.join(rootDir, "go.mod"))) return "go";
-  if (fs.existsSync(path.join(rootDir, "build.gradle.kts"))) return "kotlin";
-  if (fs.existsSync(path.join(rootDir, "package.json"))) return "typescript";
-  return "typescript";
-}
+export { detectProjectLanguage };
+export type { SupportedLanguage };
 
 /**
  * Generate starter .perfgym.yaml configuration.
@@ -805,7 +800,11 @@ export function runInit(options: InitOptions = {}): InitResult {
   }
 
   const stack: InitStack = requested === "auto" ? detectInitStack(cwd) : requested;
-  const config = generateStarterConfig(stack === "python" ? "python" : "typescript");
+  // `auto` keeps the same starter language as plain init (e.g. Cargo.toml ->
+  // rust) even though the only lint packs are TypeScript/Python; an explicit
+  // stack scaffolds that stack's language.
+  const configLanguage = requested === "auto" ? detectProjectLanguage(cwd) : stack === "python" ? "python" : "typescript";
+  const config = generateStarterConfig(configLanguage);
   if (stack === "fullstack") {
     // The example tree keeps the frontend and backend sources apart.
     config.target.files = ["frontend/src/**/*", "backend/src/**/*"];
