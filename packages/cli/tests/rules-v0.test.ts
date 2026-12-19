@@ -200,12 +200,12 @@ describe("CLI perfgym rules v0 E2E flow (#136)", () => {
     expect(trialDoc.newViolations[0]?.fix).toBe("Use asyncCall instead");
     expect(fs.existsSync(path.join(workDir, trialDoc.trialPath))).toBe(true);
 
-    // 9. promote --to pack returns clear v1-pending guidance & exit 2
+    // 9. promote --to pack outside a PerfGym checkout exits 2 naming the pack path
     const packRefusal = runCliProc(workDir, ["rules", "promote", "no-legacy-sync", "--to", "pack", "--format", "json"]);
     expect(packRefusal.status).toBe(2);
     const packErr = JSON.parse(packRefusal.stdout) as { error: { kind: string; message: string; details: { hint: string } } };
     expect(packErr.error.kind).toBe("RuleValidationError");
-    expect(packErr.error.message).toContain("v0");
+    expect(packErr.error.message).toContain("packages/linter/src/defaults/rules.yaml");
     expect(packErr.error.details.hint).toContain("--to error");
 
     // 10. promote --to error updates .perfgym.yaml preserving comments, and perfgym lint exits 1 with fix rendered

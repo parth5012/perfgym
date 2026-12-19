@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAndMatch } from "../src/matcher.js";
+import { compileRuleMatcher, parseAndMatch, parseAndMatchSpec } from "../src/matcher.js";
 import { loadDefaultRules } from "../src/rules.js";
 
 describe("parseAndMatch", () => {
@@ -51,7 +51,7 @@ describe("parseAndMatch", () => {
       "while (pending) { await fetch(url); }",
       "do { fetch(url); } while (pending);",
     ]) {
-      const res = parseAndMatch(rule.pattern, src, "typescript", rule.inside);
+      const res = parseAndMatch(rule.pattern!, src, "typescript", rule.inside);
       expect(res.error).toBeUndefined();
       expect(res.matches.length).toBeGreaterThan(0);
     }
@@ -89,5 +89,88 @@ describe("parseAndMatch", () => {
     const elapsed = performance.now() - start;
     expect(res.matches.length).toBe(2);
     expect(elapsed).toBeLessThan(15);
+  });
+});
+
+describe("parseAndMatchSpec structural tier (#137)", () => {
+  it("keeps the pattern-only fast path as a plain string matcher", () => {
+    expect(compileRuleMatcher({ pattern: "foo($$$)" })).toBe("foo($$$)");
+  });
+
+  it("compiles kind-only, pattern+kind, and every relation", () => {
+    expect(compileRuleMatcher({ kind: "call_expression" })).toEqual({
+      rule: { kind: "call_expression" },
+    });
+    expect(
+      compileRuleMatcher({
+        pattern: "await $F($$$ARGS)",
+        kind: "await_expression",
+        inside: "for_statement",
+        has: ["call_expression"],
+        not: "try_statement",
+        follows: ["expression_statement", "lexical_declaration"],
+      }),
+    ).toEqual({
+      rule: {
+        pattern: "await $F($$$ARGS)",
+        kind: "await_expression",
+        inside: { kind: "for_statement", stopBy: "end" },
+        has: { kind: "call_expression", stopBy: "end" },
+        not: { has: { kind: "try_statement", stopBy: "end" } },
+        follows: {
+          any: [{ kind: "expression_statement" }, { kind: "lexical_declaration" }],
+        },
+      },
+    });
+  });
+
+  it("rejects a spec that selects nothing", () => {
+    const res = parseAndMatchSpec({ inside: "for_statement" }, "for (;;) {}", "typescript");
+    expect(res.matches).toEqual([]);
+    expect(res.error).toContain("pattern or a kind");
+  });
+
+  it("matches a serial await inside a loop but not an await outside one", () => {
+    const spec = {
+      pattern: "await $F($$$ARGS)",
+      inside: ["for_statement", "for_in_statement"],
+    };
+    const src = [
+      "for (const u of users) { await db.find(u.id); }",
+      "const all = await Promise.all(users.map((u) => db.find(u.id)));",
+    ].join("\n");
+    const res = parseAndMatchSpec(spec, src, "typescript");
+    expect(res.error).toBeUndefined();
+    expect(res.matches).toHaveLength(1);
+    expect(res.matches[0]!.text).toContain("await db.find");
+  });
+
+  it("matches a loop that has an await and rejects one that does not", () => {
+    const spec = { kind: "for_in_statement", has: "await_expression" };
+    expect(
+      parseAndMatchSpec(spec, "for (const u of users) { await load(u); }", "typescript").matches,
+    ).toHaveLength(1);
+    expect(
+      parseAndMatchSpec(spec, "for (const u of users) { load(u); }", "typescript").matches,
+    ).toHaveLength(0);
+  });
+
+  it("excludes nodes containing a forbidden descendant", () => {
+    const spec = { kind: "for_in_statement", not: "await_expression" };
+    expect(
+      parseAndMatchSpec(spec, "for (const u of users) { await load(u); }", "typescript").matches,
+    ).toHaveLength(0);
+    expect(
+      parseAndMatchSpec(spec, "for (const u of users) { load(u); }", "typescript").matches,
+    ).toHaveLength(1);
+  });
+
+  it("matches only when the node follows the requested sibling kind", () => {
+    const spec = { kind: "expression_statement", has: "call_expression", follows: "lexical_declaration" };
+    const src = ["const x = 1;", "console.log(x);", "console.log(2);"].join("\n");
+    const res = parseAndMatchSpec(spec, src, "typescript");
+    expect(res.error).toBeUndefined();
+    expect(res.matches).toHaveLength(1);
+    expect(res.matches[0]!.text).toContain("console.log(x)");
   });
 });

@@ -38,7 +38,7 @@ import {
   AstLinterEngine,
   TypecheckGate,
   totalPenalty,
-  parseAndMatch,
+  parseAndMatchSpec,
   type AstRule,
 } from "../../../linter/src/index.js";
 import {
@@ -76,6 +76,7 @@ import {
 import {
   handleRulesAdd as handleRulesAddImpl,
   handleRulesList as handleRulesListImpl,
+  handleRulesOverride as handleRulesOverrideImpl,
   handleRulesPromote as handleRulesPromoteImpl,
   handleRulesRemove as handleRulesRemoveImpl,
   handleRulesSearch as handleRulesSearchImpl,
@@ -86,6 +87,8 @@ import {
   type RulesAddOutcome,
   type RulesListOptions,
   type RulesListOutcome,
+  type RulesOverrideOptions,
+  type RulesOverrideOutcome,
   type RulesPromoteOptions,
   type RulesPromoteOutcome,
   type RulesRemoveOptions,
@@ -1038,7 +1041,7 @@ export class McpServerCoordinator {
       const language = this.languageForFile(file);
       for (const rule of rules) {
         const lang = (rule as AstRule).language ?? language;
-        const result = parseAndMatch(rule.pattern, content, lang, (rule as AstRule).inside);
+        const result = parseAndMatchSpec(rule, content, lang);
         if (result.error) {
           // R6: collect the failure — do not pretend the rule ran.
           scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${result.error}`);
@@ -1424,6 +1427,10 @@ export class McpServerCoordinator {
 
   public handleRulesPromote(options: RulesPromoteOptions): RulesPromoteOutcome {
     return handleRulesPromoteImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesOverride(options: RulesOverrideOptions): RulesOverrideOutcome {
+    return handleRulesOverrideImpl({ ...options, cwd: options.cwd ?? this.rootDir });
   }
 
   public handleRulesRemove(options: RulesRemoveOptions): RulesRemoveOutcome {

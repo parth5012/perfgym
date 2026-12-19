@@ -224,4 +224,38 @@ describe("PerfGym MCP perfgym_rules_* tools (#136)", () => {
       preInitDoc.rules.some((r) => r.id === "no-await-in-loops" && r.source === "preset"),
     ).toBe(true);
   });
+
+  it("overrides a preset rule through one per-id entry and keeps its disqualifier", async () => {
+    const preview = await callTool("perfgym_rules_override", {
+      id: "no-any-cast",
+      penalty: 42,
+    });
+    expect(preview.isError).not.toBe(true);
+    const previewDoc = JSON.parse(preview.content[0]!.text) as { status: string; effectiveRule: { action: string; penalty: number } };
+    expect(previewDoc.status).toBe("preview");
+    expect(previewDoc.effectiveRule.action).toBe("disqualify");
+    expect(previewDoc.effectiveRule.penalty).toBe(42);
+
+    const applied = await callTool("perfgym_rules_override", {
+      id: "no-any-cast",
+      penalty: 42,
+      yes: true,
+    });
+    expect(applied.isError).not.toBe(true);
+    const appliedDoc = JSON.parse(applied.content[0]!.text) as {
+      status: string;
+      created: boolean;
+      effectiveRule: { action: string; severityFloor?: string };
+    };
+    expect(appliedDoc.status).toBe("updated");
+    expect(appliedDoc.created).toBe(true);
+    expect(appliedDoc.effectiveRule.action).toBe("disqualify");
+    expect(appliedDoc.effectiveRule.severityFloor).toBe("error");
+
+    const yaml = fs.readFileSync(path.join(workDir, ".perfgym.yaml"), "utf8");
+    expect(yaml).toContain("# Keep MCP comment");
+    expect(yaml).toContain("- id: no-any-cast");
+    expect(yaml).toContain("penalty: 42");
+    expect(yaml).not.toContain("pattern: $_ as any");
+  });
 });

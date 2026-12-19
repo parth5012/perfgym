@@ -1,6 +1,12 @@
 /**
  * @perfgym/linter
  * Direct in-process AST pattern matching via @ast-grep/napi bindings.
+ *
+ * Two entry points:
+ * - `parseAndMatch(pattern, ...)` — the v0 pattern-only fast path.
+ * - `parseAndMatchSpec(spec, ...)` — the structural tier (#137): a compiled
+ *   ast-grep rule built from an optional pattern, a node `kind`, and the
+ *   relational operators `inside` / `has` / `not` / `follows`.
  */
 
 import { parse, Lang } from "@ast-grep/napi";
@@ -37,6 +43,28 @@ export interface ParseAndMatchResult {
   error?: string;
 }
 
+/**
+ * A matcher spec is the structural-tier rule shape (#137). Every relational
+ * field holds one AST node kind or a list of alternative kinds.
+ *
+ * - `inside`: the match must be nested inside one of these kinds.
+ * - `has`: the match must contain one of these kinds as a descendant.
+ * - `not`: the match must NOT contain one of these kinds as a descendant.
+ * - `follows`: the match must directly follow a sibling of one of these kinds.
+ *
+ * `pattern` and `kind` are the two ways to select the node itself: a pattern
+ * is a code shape (`await $F($$$ARGS)`), a kind is a node type
+ * (`await_expression`). At least one must be present.
+ */
+export interface AstMatcherSpec {
+  pattern?: string;
+  kind?: string;
+  inside?: string | string[];
+  has?: string | string[];
+  not?: string | string[];
+  follows?: string | string[];
+}
+
 function toLang(language: string): string {
   const normalized = language.trim().toLowerCase();
   switch (normalized) {
@@ -59,33 +87,78 @@ function toLang(language: string): string {
   }
 }
 
+function toKinds(value: string | string[] | undefined): string[] {
+  if (value === undefined) return [];
+  const list = Array.isArray(value) ? value : [value];
+  return list.map((kind) => kind.trim()).filter((kind) => kind.length > 0);
+}
+
+/** One relation operand: a single node kind, or an `any` of alternatives. */
+function relationOperand(kinds: readonly string[]): Record<string, unknown> {
+  const nodes = kinds.map((kind) => ({ kind }));
+  return nodes.length === 1 ? nodes[0]! : { any: nodes };
+}
+
 /**
- * Parse `sourceCode` in memory and return all nodes matching `pattern`.
+ * Compile a matcher spec into the value `findAll` accepts. The pattern-only
+ * spec stays a plain string so the v0 path is byte-identical; anything with a
+ * kind or a relation becomes an ast-grep rule object.
  *
- * Returns a result object so callers can distinguish "no matches" from
- * "parse/scan failure" without catching exceptions.
+ * Throws when the spec selects nothing (no pattern and no kind) so callers see
+ * a real error instead of a silent zero-match scan.
  */
-export function parseAndMatch(
-  pattern: string,
+export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Record<string, unknown> } {
+  const pattern = spec.pattern?.trim();
+  const kind = spec.kind?.trim();
+  const inside = toKinds(spec.inside);
+  const has = toKinds(spec.has);
+  const not = toKinds(spec.not);
+  const follows = toKinds(spec.follows);
+
+  if (!pattern && !kind) {
+    throw new Error("Rule matcher needs a pattern or a kind.");
+  }
+
+  const relational =
+    inside.length > 0 || has.length > 0 || not.length > 0 || follows.length > 0;
+  if (!relational) {
+    if (pattern && !kind) return pattern;
+    return {
+      rule: {
+        ...(pattern ? { pattern } : {}),
+        ...(kind ? { kind } : {}),
+      },
+    };
+  }
+
+  const rule: Record<string, unknown> = {
+    ...(pattern ? { pattern } : {}),
+    ...(kind ? { kind } : {}),
+    // `inside` keeps the v0 `stopBy: end` semantics: the ancestor may be any
+    // distance above the match, not only the direct parent.
+    ...(inside.length > 0 ? { inside: { ...relationOperand(inside), stopBy: "end" } } : {}),
+    // `has`/`not` search the whole subtree: an await nested in a block is
+    // still "inside" the loop, and a default neighbor stop would miss it.
+    ...(has.length > 0 ? { has: { ...relationOperand(has), stopBy: "end" } } : {}),
+    // `not` is the negated containment relation: the selected node must not
+    // have any of the listed kinds as a descendant.
+    ...(not.length > 0
+      ? { not: { has: { ...relationOperand(not), stopBy: "end" } } }
+      : {}),
+    ...(follows.length > 0 ? { follows: relationOperand(follows) } : {}),
+  };
+  return { rule };
+}
+
+function matchAll(
+  matcher: string | { rule: Record<string, unknown> },
   sourceCode: string,
   language: MatcherLanguage,
-  inside?: string | string[]
 ): ParseAndMatchResult {
   try {
     const lang = toLang(language);
     const root: SgRoot = parse(lang as never, sourceCode);
-    const sgRoot = root.root();
-    const kinds = inside === undefined ? [] : Array.isArray(inside) ? inside : [inside];
-    const matcher =
-      kinds.length === 0
-        ? pattern
-        : {
-            rule: {
-              pattern,
-              inside: kinds.length === 1 ? { kind: kinds[0], stopBy: "end" } : { any: kinds.map((kind) => ({ kind })), stopBy: "end" },
-            },
-          };
-    const nodes = sgRoot.findAll(matcher as never);
+    const nodes = root.root().findAll(matcher as never);
     const matches: AstMatch[] = nodes.map((node) => {
       const range = node.range();
       return {
@@ -102,6 +175,45 @@ export function parseAndMatch(
     const message = err instanceof Error ? err.message : String(err);
     return { matches: [], error: message };
   }
+}
+
+/**
+ * Parse `sourceCode` in memory and return all nodes matching `pattern`,
+ * optionally restricted to matches nested `inside` one of the given kinds.
+ *
+ * Returns a result object so callers can distinguish "no matches" from
+ * "parse/scan failure" without catching exceptions.
+ */
+export function parseAndMatch(
+  pattern: string,
+  sourceCode: string,
+  language: MatcherLanguage,
+  inside?: string | string[],
+): ParseAndMatchResult {
+  return parseAndMatchSpec(
+    { pattern, ...(inside !== undefined ? { inside } : {}) },
+    sourceCode,
+    language,
+  );
+}
+
+/**
+ * Compile `spec` (pattern/kind/inside/has/not/follows) and match it against
+ * `sourceCode`. This is the structural-tier entry point (#137).
+ */
+export function parseAndMatchSpec(
+  spec: AstMatcherSpec,
+  sourceCode: string,
+  language: MatcherLanguage,
+): ParseAndMatchResult {
+  let matcher: string | { rule: Record<string, unknown> };
+  try {
+    matcher = compileRuleMatcher(spec);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { matches: [], error: message };
+  }
+  return matchAll(matcher, sourceCode, language);
 }
 
 export { Lang };

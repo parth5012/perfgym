@@ -17,6 +17,7 @@ import {
   generalizeSnippet,
   handleRulesAdd,
   handleRulesList,
+  handleRulesOverride,
   handleRulesPromote,
   handleRulesRemove,
   handleRulesSearch,
@@ -25,6 +26,7 @@ import {
   type CorpusFixtureCheck,
   type RulesAddOutcome,
   type RulesListOutcome,
+  type RulesOverrideOutcome,
   type RulesPromoteOutcome,
   type RulesRemoveOutcome,
   type RulesSearchOutcome,
@@ -83,12 +85,32 @@ export function formatRulesSearchMarkdown(outcome: RulesSearchOutcome): string {
     const badge = m.matchesExample
       ? ` [CATCHES EXAMPLE line ${m.exampleLines.join(", ")}]`
       : "";
+    const near =
+      m.nearDuplicate && !m.matchesExample ? ` [NEAR-DUPLICATE ${Math.round(m.similarity * 100)}%]` : "";
     lines.push(
-      `- \`${m.id}\`${badge} (${m.source}, ${m.severity}, penalty ${m.penalty}): ${m.message}`,
-      `  pattern: \`${m.pattern}\``,
+      `- \`${m.id}\`${badge}${near} (${m.source}, ${m.severity}, penalty ${m.penalty}): ${m.message}`,
+      `  matcher: \`${describeMatcher(m)}\``,
     );
   }
   return lines.join("\n");
+}
+
+function describeMatcher(rule: {
+  pattern?: string;
+  kind?: string;
+  inside?: string | string[];
+  has?: string | string[];
+  not?: string | string[];
+  follows?: string | string[];
+}): string {
+  const parts: string[] = [];
+  if (rule.pattern !== undefined) parts.push(`pattern: ${rule.pattern}`);
+  if (rule.kind !== undefined) parts.push(`kind: ${rule.kind}`);
+  if (rule.inside !== undefined) parts.push(`inside: ${[rule.inside].flat().join("|")}`);
+  if (rule.has !== undefined) parts.push(`has: ${[rule.has].flat().join("|")}`);
+  if (rule.not !== undefined) parts.push(`not: ${[rule.not].flat().join("|")}`);
+  if (rule.follows !== undefined) parts.push(`follows: ${[rule.follows].flat().join("|")}`);
+  return parts.join(", ");
 }
 
 export function formatRulesShowMarkdown(outcome: RulesShowOutcome): string {
@@ -97,9 +119,9 @@ export function formatRulesShowMarkdown(outcome: RulesShowOutcome): string {
     `### Rule \`${rule.id}\``,
     "",
     `- **Source:** ${rule.source}${rule.preset ? ` (${rule.preset})` : ""}`,
-    `- **Severity:** ${rule.severity} (action: ${rule.action}, penalty: ${rule.penalty})`,
+    `- **Severity:** ${rule.severity}${rule.severityFloor ? ` (floor: ${rule.severityFloor})` : ""} (action: ${rule.action}, penalty: ${rule.penalty})`,
     `- **Tier:** ${rule.tier ?? "pattern"}${rule.provisional ? " (provisional)" : ""}`,
-    `- **Pattern:** \`${rule.pattern}\``,
+    `- **Matcher:** ${describeMatcher(rule)}`,
     `- **Message:** ${rule.message}`,
     ...(rule.fix ? [`- **Fix:** ${rule.fix}`] : []),
     "",
@@ -138,7 +160,7 @@ export function formatRulesAddMarkdown(outcome: RulesAddOutcome): string {
       `Starter files to create (${outcome.filesToCreate.length}):`,
       ...outcome.filesToCreate.map((f) => `- \`${f}\``),
       "",
-      "```yaml",
+      "```diff",
       outcome.configDiff,
       "```",
       "",
@@ -193,11 +215,48 @@ export function formatRulesTrialMarkdown(outcome: RulesTrialOutcome): string {
 }
 
 export function formatRulesPromoteMarkdown(outcome: RulesPromoteOutcome): string {
+  if (outcome.to === "pack") {
+    return [
+      outcome.message,
+      "",
+      `- **Pack:** \`${outcome.packRulePath}\` (checkout: \`${outcome.checkoutRoot}\`)`,
+      `- **Fixtures:** \`${outcome.fixturesSource}\` -> \`${outcome.fixturesTarget}\``,
+      `- **Generated test:** \`${outcome.testStubPath}\``,
+      `- **Version bump:** ${outcome.bump.level} (${outcome.bump.reason})`,
+      "",
+      "```diff",
+      outcome.configDiff.trimEnd(),
+      "```",
+      "",
+      "Next steps:",
+      ...outcome.nextSteps.map((step) => `- ${step}`),
+      "",
+      `Undo: ${outcome.undoCommand}`,
+    ].join("\n");
+  }
   return [outcome.message, "", `Undo: ${outcome.undoCommand}`].join("\n");
 }
 
-export function formatRulesRemoveMarkdown(outcome: RulesRemoveOutcome): string {
-  const lines = [outcome.message];
+export function formatRulesOverrideMarkdown(outcome: RulesOverrideOutcome): string {
+  const lines = [
+    outcome.message,
+    "",
+    `- **Changed:** ${outcome.changedKeys.join(", ")}`,
+    `- **Before:** ${outcome.previousRule.severity} / penalty ${outcome.previousRule.penalty} / action ${outcome.previousRule.action}`,
+    `- **After:** ${outcome.effectiveRule.severity} / penalty ${outcome.effectiveRule.penalty} / action ${outcome.effectiveRule.action}`,
+    "",
+    "```diff",
+    outcome.configDiff.trimEnd(),
+    "```",
+    "",
+    outcome.status === "preview"
+      ? `Apply with: perfgym rules override ${outcome.id} ... --yes`
+      : `Undo: ${outcome.undoCommand}`,
+  ];
+  return lines.join("\n");
+}
+
+export function formatRulesRemoveMarkdown(outcome: RulesRemoveOutcome): string {  const lines = [outcome.message];
   if (outcome.status === "preview" && outcome.filesToDelete.length > 0) {
     lines.push("", "Files to delete:", ...outcome.filesToDelete.map((f) => `- \`${f}\``));
     lines.push("", `Apply with: perfgym rules remove ${outcome.id} --yes`);
@@ -269,6 +328,7 @@ export interface RulesAddCliOptions {
   cwd?: string;
   id?: string;
   pattern?: string;
+  kind?: string;
   message?: string;
   bad?: string;
   good?: string;
@@ -281,6 +341,9 @@ export interface RulesAddCliOptions {
   language?: string;
   tier?: string;
   inside?: string[];
+  has?: string[];
+  not?: string[];
+  follows?: string[];
   dryRun?: boolean;
   yes?: boolean;
   format: OutputFormat;
@@ -358,6 +421,20 @@ async function runInteractiveAddWizard(cwd: string): Promise<LifecycleCommandRes
     const severity: RuleSeverity = startLevel === "2" ? "error" : "warning";
     const penalty = severity === "error" ? 50 : 30;
 
+    let insideKinds: string[] = [];
+    if (tier === "structural") {
+      const insideRaw = await ask(
+        "5d. Inside what must it appear? (AST kind(s), comma separated, Enter to skip) ",
+      );
+      if (aborted || insideRaw === null) {
+        return { text: "Cancelled — wrote nothing.", exitCode: 130, failed: false };
+      }
+      insideKinds = insideRaw
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length > 0);
+    }
+
     let pattern = generalizeSnippet(bad);
     for (let attempt = 0; attempt < 2; attempt++) {
       const override = await ask(`6. Pattern [${pattern}]: `);
@@ -379,6 +456,9 @@ async function runInteractiveAddWizard(cwd: string): Promise<LifecycleCommandRes
         tier,
         severity,
         penalty,
+        ...(insideKinds.length > 0
+          ? { inside: insideKinds.length === 1 ? insideKinds[0]! : insideKinds }
+          : {}),
         bad,
         ...(goodInput ? { good: goodInput } : {}),
         dryRun: true,
@@ -403,6 +483,9 @@ async function runInteractiveAddWizard(cwd: string): Promise<LifecycleCommandRes
           tier,
           severity,
           penalty,
+          ...(insideKinds.length > 0
+            ? { inside: insideKinds.length === 1 ? insideKinds[0]! : insideKinds }
+            : {}),
           bad,
           ...(goodInput ? { good: goodInput } : {}),
           yes: true,
@@ -454,7 +537,7 @@ export async function runRulesAddCommand(
 
   const missing: string[] = [];
   if (!options.id) missing.push("--id <id>");
-  if (!options.pattern) missing.push("--pattern <pattern>");
+  if (!options.pattern && !options.kind) missing.push("--pattern <pattern> (or --kind <kind>)");
   if (!options.message) missing.push("--message <message>");
   if (!options.bad) missing.push("--bad <snippetOrFile>");
   if (missing.length > 0) {
@@ -469,7 +552,8 @@ export async function runRulesAddCommand(
   const outcome = handleRulesAdd({
     cwd,
     id: options.id!,
-    pattern: options.pattern!,
+    ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
+    ...(options.kind !== undefined ? { kind: options.kind } : {}),
     message: options.message!,
     bad: options.bad!,
     ...(options.good !== undefined ? { good: options.good } : {}),
@@ -485,6 +569,15 @@ export async function runRulesAddCommand(
     ...(options.tier !== undefined ? { tier: options.tier as RuleTier } : {}),
     ...(options.inside !== undefined && options.inside.length > 0
       ? { inside: options.inside.length === 1 ? options.inside[0] : options.inside }
+      : {}),
+    ...(options.has !== undefined && options.has.length > 0
+      ? { has: options.has.length === 1 ? options.has[0] : options.has }
+      : {}),
+    ...(options.not !== undefined && options.not.length > 0
+      ? { not: options.not.length === 1 ? options.not[0] : options.not }
+      : {}),
+    ...(options.follows !== undefined && options.follows.length > 0
+      ? { follows: options.follows.length === 1 ? options.follows[0] : options.follows }
       : {}),
     dryRun: options.dryRun,
     yes: options.yes,
@@ -553,7 +646,7 @@ export async function runRulesPromoteCommand(options: {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "to",
-      hint: "Pass '--to error' to promote the rule in .perfgym.yaml.",
+      hint: "Pass '--to error' (this project) or '--to pack' (built-in pack).",
       message: "Missing required '--to' target on 'perfgym rules promote'.",
     });
   }
@@ -592,6 +685,76 @@ export async function runRulesRemoveCommand(options: {
       options.format === "json"
         ? JSON.stringify(outcome, null, 2)
         : formatRulesRemoveMarkdown(outcome),
+    exitCode: 0,
+    failed: false,
+  };
+}
+
+export interface RulesOverrideCliOptions {
+  cwd?: string;
+  id: string;
+  severity?: string;
+  severityFloor?: string;
+  penalty?: number;
+  action?: string;
+  message?: string;
+  fix?: string;
+  enabled?: boolean;
+  tier?: string;
+  pattern?: string;
+  kind?: string;
+  inside?: string[];
+  has?: string[];
+  not?: string[];
+  follows?: string[];
+  dryRun?: boolean;
+  yes?: boolean;
+  format: OutputFormat;
+}
+
+export async function runRulesOverrideCommand(
+  options: RulesOverrideCliOptions,
+): Promise<LifecycleCommandResult> {
+  const asList = (values?: string[]): string | string[] | undefined =>
+    values === undefined || values.length === 0
+      ? undefined
+      : values.length === 1
+        ? values[0]
+        : values;
+  const inside = asList(options.inside);
+  const has = asList(options.has);
+  const not = asList(options.not);
+  const follows = asList(options.follows);
+
+  const outcome = handleRulesOverride({
+    cwd: resolveRoot(options.cwd),
+    id: options.id,
+    ...(options.severity !== undefined ? { severity: options.severity as RuleSeverity } : {}),
+    ...(options.severityFloor !== undefined
+      ? { severityFloor: options.severityFloor as RuleSeverity }
+      : {}),
+    ...(options.penalty !== undefined ? { penalty: options.penalty } : {}),
+    ...(options.action !== undefined
+      ? { action: options.action as "disqualify" | "penalize" }
+      : {}),
+    ...(options.message !== undefined ? { message: options.message } : {}),
+    ...(options.fix !== undefined ? { fix: options.fix } : {}),
+    ...(options.enabled !== undefined ? { enabled: options.enabled } : {}),
+    ...(options.tier !== undefined ? { tier: options.tier as RuleTier } : {}),
+    ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
+    ...(options.kind !== undefined ? { kind: options.kind } : {}),
+    ...(inside !== undefined ? { inside } : {}),
+    ...(has !== undefined ? { has } : {}),
+    ...(not !== undefined ? { not } : {}),
+    ...(follows !== undefined ? { follows } : {}),
+    dryRun: options.dryRun,
+    yes: options.yes,
+  });
+  return {
+    text:
+      options.format === "json"
+        ? JSON.stringify(outcome, null, 2)
+        : formatRulesOverrideMarkdown(outcome),
     exitCode: 0,
     failed: false,
   };

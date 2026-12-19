@@ -51,6 +51,7 @@ import {
 import {
   runRulesAddCommand,
   runRulesListCommand,
+  runRulesOverrideCommand,
   runRulesPromoteCommand,
   runRulesRemoveCommand,
   runRulesSearchCommand,
@@ -869,6 +870,7 @@ rulesCommand
   .description("Add a lint rule (interactive wizard in TTY, or flags + --yes)")
   .option("--id <id>", "Kebab-case rule id")
   .option("--pattern <pattern>", "ast-grep pattern to match")
+  .option("--kind <kind>", "Structural tier: required AST node kind (ast-grep kind)")
   .option("--message <message>", "Message displayed when rule matches")
   .option("--bad <snippetOrFile>", "Failing example snippet or file path")
   .option("--good <snippetOrFile>", "Clean example snippet or file path")
@@ -881,6 +883,9 @@ rulesCommand
   .option("--language <lang>", "Matcher language override (typescript, tsx, javascript, jsx)")
   .option("--tier <tier>", "pattern (default), structural, or type-aware")
   .option("--inside <kinds...>", "Optional enclosing AST node kind(s)")
+  .option("--has <kinds...>", "Structural tier: node must contain one of these AST kinds")
+  .option("--not <kinds...>", "Structural tier: node must NOT contain one of these AST kinds")
+  .option("--follows <kinds...>", "Structural tier: node must follow one of these AST kinds")
   .option("--dry-run", "Preview diff and corpus proof without writing files", false)
   .option("--yes", "Confirm writing fixtures and updating .perfgym.yaml", false)
   .option(...OUTPUT_OPTIONS[0])
@@ -928,10 +933,10 @@ rulesCommand
 
 rulesCommand
   .command("promote <id>")
-  .description("Promote a rule (--to error in v0; --to pack pending v1)")
-  .option("--to <target>", 'Promotion target: "error" (v0)')
-  .option("--dry-run", "Preview promotion without editing .perfgym.yaml", false)
-  .option("--yes", "Apply promotion", false)
+  .description("Turn a rule on for real: --to error (this project) or --to pack (built-in pack)")
+  .option("--to <target>", 'Promotion target: "error" or "pack"')
+  .option("--dry-run", "Preview promotion without writing", false)
+  .option("--yes", "Apply promotion (--to pack writes only with --yes)", false)
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
   .action(
@@ -944,6 +949,77 @@ rulesCommand
           id,
           format,
           ...(options.to !== undefined ? { to: options.to } : {}),
+          dryRun: options.dryRun,
+          yes: options.yes,
+        }),
+      );
+    },
+  );
+
+rulesCommand
+  .command("override <id>")
+  .description("Change one field of a rule via a per-id override (keeps the preset rule's other fields)")
+  .option("--severity <severity>", "warning or error")
+  .option("--severity-floor <severity>", "Minimum severity (error or warning)")
+  .option("--penalty <number>", "Numeric penalty weight")
+  .option("--action <action>", "penalize or disqualify")
+  .option("--message <message>", "Override the violation message")
+  .option("--fix <text>", "Override the suggested fix")
+  .option("--enabled <boolean>", "true to enable, false to disable")
+  .option("--tier <tier>", "pattern, structural, or type-aware")
+  .option("--pattern <pattern>", "Override the ast-grep pattern")
+  .option("--kind <kind>", "Override the structural node kind")
+  .option("--inside <kinds...>", "Override enclosing AST node kind(s)")
+  .option("--has <kinds...>", "Override required descendant kind(s)")
+  .option("--not <kinds...>", "Override forbidden descendant kind(s)")
+  .option("--follows <kinds...>", "Override preceding sibling kind(s)")
+  .option("--dry-run", "Preview the override without writing", false)
+  .option("--yes", "Write the override into .perfgym.yaml", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(
+    async (
+      id: string,
+      options: {
+        severity?: string;
+        severityFloor?: string;
+        penalty?: string;
+        action?: string;
+        message?: string;
+        fix?: string;
+        enabled?: string;
+        tier?: string;
+        pattern?: string;
+        kind?: string;
+        inside?: string[];
+        has?: string[];
+        not?: string[];
+        follows?: string[];
+        dryRun?: boolean;
+        yes?: boolean;
+      } & OutputOptions,
+    ) => {
+      const parsedPenalty = options.penalty !== undefined ? Number(options.penalty) : undefined;
+      const parsedEnabled =
+        options.enabled === undefined ? undefined : options.enabled === "true";
+      await withRulesAction(options, (format) =>
+        runRulesOverrideCommand({
+          id,
+          format,
+          ...(options.severity !== undefined ? { severity: options.severity } : {}),
+          ...(options.severityFloor !== undefined ? { severityFloor: options.severityFloor } : {}),
+          ...(parsedPenalty !== undefined ? { penalty: parsedPenalty } : {}),
+          ...(options.action !== undefined ? { action: options.action } : {}),
+          ...(options.message !== undefined ? { message: options.message } : {}),
+          ...(options.fix !== undefined ? { fix: options.fix } : {}),
+          ...(parsedEnabled !== undefined ? { enabled: parsedEnabled } : {}),
+          ...(options.tier !== undefined ? { tier: options.tier } : {}),
+          ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
+          ...(options.kind !== undefined ? { kind: options.kind } : {}),
+          ...(options.inside !== undefined ? { inside: options.inside } : {}),
+          ...(options.has !== undefined ? { has: options.has } : {}),
+          ...(options.not !== undefined ? { not: options.not } : {}),
+          ...(options.follows !== undefined ? { follows: options.follows } : {}),
           dryRun: options.dryRun,
           yes: options.yes,
         }),

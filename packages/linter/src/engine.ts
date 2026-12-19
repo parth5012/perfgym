@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { LintViolation, CommandExecutor } from "../../core/src/index.js";
 import type { AstRule } from "./index.js";
-import { parseAndMatch } from "./matcher.js";
+import { parseAndMatchSpec } from "./matcher.js";
 import { totalPenalty, hasDisqualifier } from "./rules.js";
 import { TypecheckGate } from "./typecheck.js";
 
@@ -90,7 +90,7 @@ export class AstLinterEngine {
 
       for (const rule of this.rules) {
         const lang = rule.language ?? language;
-        const result = parseAndMatch(rule.pattern, content, lang, rule.inside);
+        const result = parseAndMatchSpec(rule, content, lang);
         if (result.error) {
           scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${result.error}`);
           continue;
