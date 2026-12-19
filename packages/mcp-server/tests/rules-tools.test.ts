@@ -139,4 +139,89 @@ describe("PerfGym MCP perfgym_rules_* tools (#136)", () => {
     expect(JSON.parse(removeRes.content[0]!.text).status).toBe("removed");
     expect(fs.existsSync(path.join(workDir, ".perfgym-rules", "no-bad-sync-api"))).toBe(false);
   });
+
+  it("exposes the merged preset+local discovery view with source filters, example search, and show (#134)", async () => {
+    const presetOnly = await callTool("perfgym_rules_list", { source: "preset" });
+    expect(presetOnly.isError).not.toBe(true);
+    const presetDoc = JSON.parse(presetOnly.content[0]!.text) as {
+      rules: Array<{ source: string }>;
+    };
+    expect(presetDoc.rules.length).toBeGreaterThan(0);
+    expect(presetDoc.rules.every((r) => r.source === "preset")).toBe(true);
+
+    fs.writeFileSync(
+      path.join(workDir, ".perfgym.yaml"),
+      [
+        'version: "1.0"',
+        "target:",
+        '  name: "mcp-rules"',
+        '  language: "typescript"',
+        '  files: ["src/**/*.ts"]',
+        "invariants:",
+        '  command: "node -e \'process.exit(0)\'"',
+        "metrics:",
+        '  - name: "latency"',
+        '    command: "node -e \'console.log(1)\'"',
+        '    goal: "minimize"',
+        "    weight: 1",
+        'extends: ["perfgym:typescript-perf"]',
+        "rules:",
+        "  - id: no-await-in-loops",
+        "    severity: warning",
+        "    penalty: 7",
+        '    message: "MCP override message"',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const overrideList = await callTool("perfgym_rules_list", { source: "override" });
+    const overrideDoc = JSON.parse(overrideList.content[0]!.text) as {
+      rules: Array<{
+        id: string;
+        source: string;
+        severity: string;
+        penalty: number;
+        message: string;
+        preset?: string;
+      }>;
+    };
+    expect(overrideDoc.rules).toHaveLength(1);
+    expect(overrideDoc.rules[0]).toMatchObject({
+      id: "no-await-in-loops",
+      source: "override",
+      preset: "perfgym:typescript-perf",
+      severity: "warning",
+      penalty: 7,
+      message: "MCP override message",
+    });
+
+    fs.writeFileSync(
+      path.join(workDir, "snippet.ts"),
+      "for (const row of rows) { await handle(row); }\n",
+      "utf8",
+    );
+    const exampleSearch = await callTool("perfgym_rules_search", { example: "snippet.ts" });
+    const exampleDoc = JSON.parse(exampleSearch.content[0]!.text) as {
+      matches: Array<{ id: string; matchesExample: boolean }>;
+    };
+    expect(exampleDoc.matches[0]).toMatchObject({
+      id: "no-await-in-loops",
+      matchesExample: true,
+    });
+
+    const showRes = await callTool("perfgym_rules_show", { id: "no-await-in-loops" });
+    expect(JSON.parse(showRes.content[0]!.text).rule.source).toBe("override");
+
+    fs.rmSync(path.join(workDir, ".perfgym.yaml"));
+    const preInit = await callTool("perfgym_rules_list", {});
+    const preInitDoc = JSON.parse(preInit.content[0]!.text) as {
+      initialized: boolean;
+      rules: Array<{ id: string; source: string }>;
+    };
+    expect(preInitDoc.initialized).toBe(false);
+    expect(
+      preInitDoc.rules.some((r) => r.id === "no-await-in-loops" && r.source === "preset"),
+    ).toBe(true);
+  });
 });
