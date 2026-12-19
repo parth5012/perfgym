@@ -29,7 +29,10 @@ export const EXAMPLE_DIR_BY_STACK: Readonly<Record<InitStack, string>> = {
 /** POSIX on every platform: it is printed in JSON/markdown output. */
 export const MANIFEST_PATH = ".perfgym/manifest.toml";
 
-const GATE_PACK_ID = "perfgym:gate";
+export const GATE_PACK_ID = "perfgym:gate";
+
+/** The generic gate engine; `perfgym doctor` treats it as its own drift kind. */
+export const GATE_ENGINE_PATH = "perfgym_gate.py";
 
 /**
  * Detect the stack to scaffold from the project's own manifests:
@@ -267,7 +270,7 @@ const gateFiles = (packsRoot: string, stack: InitStack, perfgymVersion: string):
   const shim = stack === "typescript" ? "gate-ts.sh" : stack === "python" ? "gate-py.sh" : "gate.sh";
   return [
     {
-      path: "perfgym_gate.py",
+      path: GATE_ENGINE_PATH,
       contents: readText(path.join(packsRoot, "templates", "gate", "perfgym_gate.py")),
       pack: GATE_PACK_ID,
       packVersion: perfgymVersion,
@@ -511,6 +514,30 @@ const parseTomlValue = (raw: string): string | number | undefined => {
   const numeric = Number(trimmed);
   return Number.isFinite(numeric) ? numeric : undefined;
 };
+
+/**
+ * Read the scalar entries of one TOML table (e.g. `[floors]`) from a
+ * document. Same minimal subset as `parseManifestToml`: string and finite
+ * number values, comments stripped, arrays/inline tables ignored.
+ */
+export function parseTomlTable(contents: string, table: string): Record<string, string | number> {
+  const values: Record<string, string | number> = {};
+  let section = "";
+  for (const rawLine of contents.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (line.length === 0) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      section = line.slice(1, -1).trim();
+      continue;
+    }
+    if (section !== table) continue;
+    const assignment = splitTomlAssignment(line);
+    if (assignment === null) continue;
+    const value = parseTomlValue(assignment[1]);
+    if (value !== undefined) values[parseTomlKey(assignment[0])] = value;
+  }
+  return values;
+}
 
 /**
  * Minimal reader for the manifest subset written by `renderManifestToml`

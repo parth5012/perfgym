@@ -169,6 +169,9 @@ Where:
 ### `perfgym init`
 Generates a starter `.perfgym.yaml` with language detection. With `--stack <typescript|python|fullstack|auto>` it also scaffolds the Phase 1 lint packs, the generic gate (`perfgym.toml`, `perfgym_gate.py`, `scripts/gate-*.sh`) and `.perfgym/manifest.toml` (pack versions, pins, sha256 checksums); `--dry-run` prints the write plan without touching disk.
 
+### `perfgym doctor`
+Re-reads `.perfgym/manifest.toml` and compares it against the pack sources shipped with this perfgym and the project's committed gate floors. Reports one line per problem with a fix hint: stale gate engine, stale pack, lowered floors, missing pins, plus modified/missing files and checksums. `--format json` emits the same report as a document. Exit codes: `0` clean, `1` problems found, `2` missing or invalid manifest.
+
 ### `perfgym baseline`
 Runs the target test suite and benchmark command to record baseline scores. Stores state in `.perfgym/state.json`.
 
