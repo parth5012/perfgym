@@ -1,0 +1,50 @@
+{
+  "name": "@perfgym/eslint-plugin-perfgym",
+  "version": "0.1.0",
+  "description": "PerfGym ESLint rules: no-comments and the TypeScript lint-pack patterns as native ESLint rules.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "perfgym",
+    "lint",
+    "typescript"
+  ],
+  "author": "Parth (github.com/parth5012)",
+  "license": "MIT",
+  "homepage": "https://github.com/parth5012/perfgym",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parth5012/perfgym.git",
+    "directory": "packages/eslint-plugin-perfgym"
+  },
+  "peerDependencies": {
+    "eslint": ">=9"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "eslint": "^10.17.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^2.1.0"
+  }
+}

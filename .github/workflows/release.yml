@@ -1,9 +1,14 @@
 name: Release
 
-# Manual release train for perfgym-py (PyPI). Policy (HITL #129):
-# - PyPI name `perfgym-py`, shared X.Y.Z across the release train, 0.x during pilot.
-# - workflow_dispatch only; PyPI trusted publishing (OIDC) - no API tokens.
-# - Gate first, then build, then publish. Rollback = yank, never unpublish.
+# Manual release train (PyPI + npm). Policy (HITL #129):
+# - PyPI name `perfgym-py`; npm `@perfgym/eslint-config` and
+#   `@perfgym/eslint-plugin-perfgym` under the owned @perfgym scope.
+# - Shared X.Y.Z across the release train, starting at 0.1.0, 0.x during the
+#   pilot; `latest` dist-tag only.
+# - workflow_dispatch only; PyPI trusted publishing and npm provenance both use
+#   OIDC - no API tokens.
+# - Gate first, then build, then publish. Rollback = yank/deprecate + patch,
+#   never unpublish or delete.
 # - The bare name `perfgym` stays reserved.
 
 on:
@@ -11,6 +16,10 @@ on:
     inputs:
       publish:
         description: "Publish the built perfgym-py artifacts to PyPI (trusted publishing)"
+        type: boolean
+        default: false
+      publish_npm:
+        description: "Publish the built ESLint packages to npm (provenance via OIDC)"
         type: boolean
         default: false
 
@@ -129,5 +138,79 @@ jobs:
         with:
           packages-dir: dist
 
-  # npm publishing is intentionally not wired here. The release train shares
-  # X.Y.Z, but the JS package publishes through its own workflow when enabled.
+  build-npm:
+    name: Build ESLint packages
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.29.0"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Verify shared release version
+        run: node scripts/check-eslint-package-versions.mjs
+
+      - name: Packaging smoke test (ESLint presets and plugin)
+        run: pnpm smoke:eslint-packages
+
+      - name: Pack ESLint packages
+        run: |
+          mkdir -p npm-dist
+          pnpm --dir packages/eslint-plugin-perfgym pack --pack-destination "$PWD/npm-dist"
+          pnpm --dir packages/eslint-config pack --pack-destination "$PWD/npm-dist"
+          ls -l npm-dist
+
+      - name: Upload npm tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-eslint-dist
+          path: npm-dist/
+          if-no-files-found: error
+
+  publish-npm:
+    name: Publish ESLint packages to npm
+    needs: build-npm
+    if: ${{ inputs.publish_npm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@perfgym/eslint-config
+    permissions:
+      id-token: write # npm provenance / trusted publishing (OIDC)
+      contents: read
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download npm tarballs
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-eslint-dist
+          path: npm-dist
+
+      - name: Publish eslint plugin
+        run: npm publish npm-dist/perfgym-eslint-plugin-perfgym-*.tgz --provenance --access public --tag latest
+
+      - name: Publish eslint config
+        run: npm publish npm-dist/perfgym-eslint-config-*.tgz --provenance --access public --tag latest

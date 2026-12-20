@@ -12,6 +12,8 @@ export default tseslint.config(
       "examples/**",
       "demo/**",
       "packages/lint-packs/**",
+      "packages/eslint-config/dist/**",
+      "packages/eslint-plugin-perfgym/dist/**",
       "tests/gym/corpus/**",
     ],
   },
