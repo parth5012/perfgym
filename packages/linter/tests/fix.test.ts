@@ -61,6 +61,27 @@ describe("applyFixes", () => {
     expect(result.matches).toHaveLength(1);
     expect(expandFixTemplate("modernCall($A)", result.matches[0]!.node)).toBe("modernCall(7)");
   });
+
+  it("rejects a template that references an uncaptured metavariable", () => {
+    const outcome = applyFixes(
+      { pattern: "legacyCall($A)", fix: "modernCall($B)" },
+      "legacyCall(1);\n",
+      "typescript",
+    );
+    expect(outcome.applied).toBe(0);
+    expect(outcome.output).toBe("legacyCall(1);\n");
+    expect(outcome.error).toContain("$B");
+  });
+
+  it("rejects a multi metavariable used where the pattern captures one node", () => {
+    const outcome = applyFixes(
+      { pattern: "legacyCall($A)", fix: "modernCall($$$A)" },
+      "legacyCall(1);\n",
+      "typescript",
+    );
+    expect(outcome.applied).toBe(0);
+    expect(outcome.error).toContain("$$$A");
+  });
 });
 
 describe("checkFixSafety", () => {
@@ -73,6 +94,28 @@ describe("checkFixSafety", () => {
     expect(safety.passed).toBe(true);
     expect(safety.reLintMatches).toBe(0);
     expect(safety.secondApply.applied).toBe(0);
+  });
+
+  it("rejects a rewrite that leaves the output unparseable", () => {
+    const safety = checkFixSafety(
+      { pattern: "legacyCall($A)", fix: "modernCall($A" },
+      "const x = legacyCall(1);\n",
+      "typescript",
+    );
+    expect(safety.passed).toBe(false);
+    expect(safety.reason).toBe("invalid-output");
+    expect(safety.detail).toBeTruthy();
+  });
+
+  it("rejects a rewrite with an uncaptured metavariable", () => {
+    const safety = checkFixSafety(
+      { pattern: "legacyCall($A)", fix: "modernCall($B)" },
+      "legacyCall(1);\n",
+      "typescript",
+    );
+    expect(safety.passed).toBe(false);
+    expect(safety.reason).toBe("error");
+    expect(safety.firstApply.error).toContain("$B");
   });
 
   it("rejects an identity fix because the match survives", () => {

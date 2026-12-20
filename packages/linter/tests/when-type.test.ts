@@ -52,6 +52,7 @@ describe("evaluateWhenType (TypeScript checker)", () => {
         "export const loaded = loadUser('1');",
         "export const counted = countUsers();",
         "export const stamp = new Date();",
+        "export const promises: Promise<number>[] = [];",
       ].join("\n") + "\n",
       "utf8",
     );
@@ -108,6 +109,25 @@ describe("evaluateWhenType (TypeScript checker)", () => {
     });
     expect(result.matched).toBe(1);
     expect(result.passed).toEqual([true]);
+  });
+
+  it("does not treat an array of a generic as the generic itself", async () => {
+    // line 10: "export const promises: Promise<number>[] = [];" -> `promises` at col 13
+    const notPromise = await evaluateWhenType({
+      root,
+      predicate: "is Promise",
+      candidates: [candidateAt("src/index.ts", 10, 13, 21)],
+    });
+    expect(notPromise.matched).toBe(0);
+    expect(notPromise.passed).toEqual([false]);
+
+    const isArray = await evaluateWhenType({
+      root,
+      predicate: "is Array",
+      candidates: [candidateAt("src/index.ts", 10, 13, 21)],
+    });
+    expect(isArray.matched).toBe(1);
+    expect(isArray.passed).toEqual([true]);
   });
 
   it("reports no work for an empty candidate list without loading TypeScript", async () => {

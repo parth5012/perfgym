@@ -129,23 +129,34 @@ function findContainingNode(
 }
 
 /**
+ * Name of the type's own top-level constructor: alias first, then symbol.
+ * `Promise<number>[]` is an `Array`, not a `Promise`; only the outermost type
+ * counts, so a generic or array suffix can never be mistaken for the base.
+ */
+function topLevelTypeName(
+  type: import("typescript").Type,
+): string | undefined {
+  const alias = type.aliasSymbol?.getName();
+  if (alias !== undefined) return alias;
+  const symbol = type.getSymbol();
+  if (symbol !== undefined) return symbol.getName();
+  return undefined;
+}
+
+/**
  * Match a resolved type against the predicate's type name. Accepts the exact
- * printable type, its generic base (`Promise<string>` -> `Promise`), the
- * symbol/alias name, and any union member.
+ * printable type, the top-level constructor/alias name, and any union member.
  */
 function typeNameMatches(
-  ts: TsModule,
   checker: import("typescript").TypeChecker,
   type: import("typescript").Type,
   wanted: string,
 ): boolean {
   const printed = checker.typeToString(type).trim();
-  const base = printed.replace(/<[\s\S]*$/, "").trim();
-  if (printed === wanted || base === wanted) return true;
-  const symbol = type.aliasSymbol ?? type.getSymbol();
-  if (symbol && symbol.getName() === wanted) return true;
+  if (printed === wanted) return true;
+  if (topLevelTypeName(type) === wanted) return true;
   if (type.isUnionOrIntersection()) {
-    return type.types.some((member) => typeNameMatches(ts, checker, member, wanted));
+    return type.types.some((member) => typeNameMatches(checker, member, wanted));
   }
   return false;
 }
@@ -196,7 +207,7 @@ export async function evaluateWhenType(options: {
       }
       targetType = signatures[0]!.getReturnType();
     }
-    passed.push(typeNameMatches(ts, checker, targetType, predicate.typeName));
+    passed.push(typeNameMatches(checker, targetType, predicate.typeName));
   }
 
   return {

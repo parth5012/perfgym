@@ -13,7 +13,6 @@ import {
   createDriver,
   type OutputFormat,
 } from "../../../core/src/index.js";
-import { VercelAiSdkDriver } from "../../../core/src/llm/vercel-driver.js";
 import type { RuleSeverity, RuleTier } from "../../../linter/src/index.js";
 import { McpServerCoordinator } from "../coordinator/index.js";
 import {
@@ -52,26 +51,45 @@ interface DraftedPattern {
   explanation: string;
 }
 
+type DraftDriverFn = (request: {
+  bad: string;
+  good?: string;
+  language?: string;
+}) => Promise<{ pattern: string; explanation: string; error?: string }>;
+
+export interface DraftPatternDeps {
+  /** Test seam: inject a driver factory instead of the registered one. */
+  createDriverFn?: (
+    name: string,
+    options?: Parameters<typeof createDriver>[1],
+  ) => ReturnType<typeof createDriver>;
+}
+
 /**
  * Optional `--generate` step (#138): draft one ast-grep pattern from pasted
  * bad/good examples through the existing AI-SDK driver. Only runs when the flag
  * is explicit; the deterministic add flow never touches an LLM.
  */
-async function draftPatternForAdd(
+export async function draftPatternForAdd(
   cwd: string,
   options: { bad: string; good?: string; language?: string; provider?: string; model?: string },
+  deps: DraftPatternDeps = {},
 ): Promise<DraftedPattern> {
   const configPath = path.join(cwd, CONFIG_FILE_NAME);
-  const llm = fs.existsSync(configPath) ? loadConfig(cwd).llm : undefined;
+  const config = fs.existsSync(configPath) ? loadConfig(cwd) : undefined;
+  const llm = config?.llm;
   const driverName = llm?.driver ?? "api";
-  const driver = createDriver(driverName, {
+  const create = deps.createDriverFn ?? createDriver;
+  const driver = create(driverName, {
     provider: options.provider ?? llm?.provider ?? "openai",
     ...(options.model ?? llm?.model ? { model: options.model ?? llm?.model } : {}),
     ...(llm?.baseUrl ? { baseUrl: llm.baseUrl } : {}),
     ...(llm?.timeoutMs ? { timeoutMs: llm.timeoutMs } : {}),
     ...(llm?.pricing ? { pricing: llm.pricing } : {}),
+    ...(llm?.apiKeyEnv ? { apiKey: process.env[llm.apiKeyEnv] } : {}),
   });
-  if (!(driver instanceof VercelAiSdkDriver)) {
+  const draft = (driver as { draftRulePattern?: DraftDriverFn }).draftRulePattern;
+  if (typeof draft !== "function") {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "generate",
@@ -82,10 +100,11 @@ async function draftPatternForAdd(
 
   const bad = resolveSnippetInput(cwd, options.bad);
   const good = options.good !== undefined ? resolveSnippetInput(cwd, options.good) : undefined;
-  const result = await driver.draftRulePattern({
+  const language = options.language ?? config?.target.language;
+  const result = await draft.call(driver, {
     bad,
     ...(good !== undefined ? { good } : {}),
-    ...(options.language !== undefined ? { language: options.language } : {}),
+    ...(language !== undefined ? { language } : {}),
   });
   if (result.error !== undefined || result.pattern.length === 0) {
     throw new RuleValidationError({
