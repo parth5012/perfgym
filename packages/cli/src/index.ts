@@ -41,6 +41,7 @@ import { runCiCommand } from "./commands/ci.js";
 import { runDoctorCommand } from "./commands/doctor.js";
 import { discoverDeclaredPins, fetchRegistryVersions } from "./commands/pins.js";
 import { runUpdateCommand } from "./commands/update.js";
+import { readPerfgymVersion } from "./scaffold.js";
 import {
   runStatusCommand,
   runRollbackCommand,
@@ -158,7 +159,7 @@ const program = new Command();
 program
   .name("perfgym")
   .description("Autonomous Code Optimization & Linting Gym for AI Agents")
-  .version("0.1.0");
+  .version(readPerfgymVersion());
 
 program
   .command("init")
