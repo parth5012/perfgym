@@ -46,6 +46,16 @@ npx eslint src
 npx dependency-cruiser src --config .dependency-cruiser.cjs
 ```
 
+### ast-grep binary notes (pnpm 11, Windows)
+
+- pnpm 10+ blocks dependency build scripts by default. Approve `@ast-grep/cli`
+  (`allowBuilds` in `pnpm-workspace.yaml`, or `pnpm approve-builds`) and run
+  `pnpm rebuild @ast-grep/cli` so the native binary is linked.
+- The Python gate engine executes `ast-grep` with `subprocess`. On Windows the
+  pnpm `.bin` entries are shell/CMD shims that Python cannot execute: put the
+  directory that holds `ast-grep.exe` (`node_modules/@ast-grep/cli`) on `PATH`
+  before running `scripts/gate.sh`.
+
 ## Published ESLint packages
 
 The ESLint flat-config template and the dependency-cruiser base are also published as npm packages (shared release train, `@perfgym` scope):
