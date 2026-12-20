@@ -134,17 +134,30 @@ pin first, then the generated manifest, then re-verify.
 ```bash
 # 1. Restore the previous pin (the pre-bump commit is the source of truth).
 git revert --no-edit <bump-commit>
-#    or, file by file, for the manifests your project has:
-git checkout <good-commit> -- package.json requirements.txt pyproject.toml
+#    or, file by file: only check out paths that exist in the good commit,
+#    otherwise `git checkout` fails on the absent ones.
+for file in package.json requirements.txt pyproject.toml; do
+  git cat-file -e "<good-commit>:$file" 2>/dev/null && git checkout <good-commit> -- "$file"
+done
 
-# 2. Regenerate the manifest from the restored tree instead of editing it.
+# 2. Reinstall before regenerating: `perfgym update` re-pins to the packs of
+#    the CLI that RUNS it, not to the tree it edits. If the bump included the
+#    CLI, the restored pin means nothing until the CLI is restored too.
+pnpm install            # or: npm ci / pip install -r requirements.txt
+perfgym --version       # must be the restored version
+
+# 3. Regenerate the manifest with the restored CLI instead of editing it.
 perfgym update --yes
-git diff -- .perfgym/manifest.toml     # expected: back to the previous pins/checksums
+git diff -- .perfgym/manifest.toml
 
-# 3. Re-run the same checks the bump PR had to pass.
+# 4. Re-run the same checks the bump PR had to pass.
 perfgym doctor                        # 0 problems
 bash scripts/gate-ts.sh                # green (gate-py.sh / gate.sh)
 ```
+
+If the manifest still shows the bumped pins after `perfgym update --yes`,
+the CLI was not reinstalled (step 2): `perfgym` is still the bumped version.
+Reinstall it and repeat step 3.
 
 If `perfgym update --yes` reports a conflict, the local pack file was edited
 after scaffolding: merge the upstream copy from `.perfgym/conflicts/<path>`

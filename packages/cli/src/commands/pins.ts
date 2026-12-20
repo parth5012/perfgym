@@ -157,8 +157,21 @@ const bump = (version: Semver, part: "major" | "minor" | "patch"): Semver => {
   return { major: version.major, minor: version.minor, patch: version.patch + 1, prerelease: "" };
 };
 
-/** Caret upper bound: the left-most non-zero component is the one that moves. */
-const caretUpper = (version: Semver): Semver => {
+/**
+ * The first version after an x-range prefix: `1` -> 2.0.0, `1.2` -> 1.3.0.
+ * `parts` is how many components the spec named.
+ */
+const nextPrefix = (version: Semver, parts: number): Semver =>
+  parts <= 1 ? bump(version, "major") : parts === 2 ? bump(version, "minor") : bump(version, "patch");
+
+/**
+ * Caret upper bound (npm): a caret on a partial never moves more than the
+ * specified prefix. `^0` < 1.0.0, `^0.0` < 0.1.0, `^0.0.3` < 0.0.4,
+ * `^0.1.2` < 0.2.0, `^1.2.3` < 2.0.0.
+ */
+const caretUpper = (version: Semver, parts: number): Semver => {
+  if (parts <= 1) return bump(version, "major");
+  if (parts === 2) return version.major > 0 ? bump(version, "major") : bump(version, "minor");
   if (version.major > 0) return bump(version, "major");
   if (version.minor > 0) return bump(version, "minor");
   return bump(version, "patch");
@@ -196,7 +209,7 @@ const parseComparatorToken = (token: string): Comparator[] | null => {
     case "^":
       return [
         { op: ">=", version },
-        { op: "<", version: caretUpper(version) },
+        { op: "<", version: caretUpper(version, parts) },
       ];
     case "~":
       // npm: ~1.2.3 and ~1.2 -> <1.3.0, ~1 -> <2.0.0.
@@ -211,12 +224,23 @@ const parseComparatorToken = (token: string): Comparator[] | null => {
         { op: "<", version: parts <= 2 ? bump(version, "major") : bump(version, "minor") },
       ];
     case ">=":
-    case ">":
-    case "<=":
     case "<":
+      // A partial lower bound pads with zeros; `<1.2` is `<1.2.0`.
       return [{ op: operator, version }];
+    case ">":
+      // npm x-range: >1.2 means "after every 1.2.x", i.e. >=1.3.0.
+      return parts === 3 ? [{ op: ">", version }] : [{ op: ">=", version: nextPrefix(version, parts) }];
+    case "<=":
+      // npm x-range: <=1.2 means "below 1.3.0".
+      return parts === 3 ? [{ op: "<=", version }] : [{ op: "<", version: nextPrefix(version, parts) }];
     default:
-      return [{ op: "=", version }];
+      // Bare or `=` spec: a partial is an x-range (0.1 -> >=0.1.0 <0.2.0).
+      return parts === 3
+        ? [{ op: "=", version }]
+        : [
+            { op: ">=", version },
+            { op: "<", version: nextPrefix(version, parts) },
+          ];
   }
 };
 
@@ -231,7 +255,10 @@ export function parseVersionRange(spec: string): VersionRange | null {
   if (/^(workspace|file|link|portal|git|github|http|https|npm):/i.test(source)) return null;
   if (source === "*" || source === "latest" || source === "next") return null;
   if (source.includes("||") || source.includes(" - ") || source.includes("!=")) return null;
+  // `>= 0.1.0` is the same pin as `>=0.1.0`: glue operators to their version
+  // before splitting on whitespace.
   const tokens = source
+    .replace(/(\^|~=|~|>=|<=|>|<|==|=)\s+/g, "$1")
     .split(/[\s,]+/)
     .map((token) => token.trim())
     .filter((token) => token.length > 0);
@@ -248,6 +275,18 @@ export function parseVersionRange(spec: string): VersionRange | null {
 export function satisfiesRange(range: VersionRange, version: string): boolean {
   const parsed = parseSemver(version);
   if (parsed === null) return false;
+  // npm: a prerelease only satisfies a range that names a prerelease on the
+  // same major.minor.patch tuple, so ^0.1.0 never matches 0.1.1-beta.2.
+  if (parsed.prerelease !== "") {
+    const named = range.comparators.some(
+      (comparator) =>
+        comparator.version.prerelease !== "" &&
+        comparator.version.major === parsed.major &&
+        comparator.version.minor === parsed.minor &&
+        comparator.version.patch === parsed.patch,
+    );
+    if (!named) return false;
+  }
   for (const comparator of range.comparators) {
     const order = compareSemver(versionAt(parsed), versionAt(comparator.version));
     const ok =
@@ -335,21 +374,36 @@ const readRequirementsPins = (root: string, pins: DeclaredPin[]): void => {
   }
 };
 
-/** Minimal `pyproject.toml` reader: quoted `perfgym-py` requirement strings. */
+/**
+ * Minimal `pyproject.toml` reader for the two shapes a PerfGym pin takes:
+ * a quoted requirement string (`"perfgym-py>=0.1"`, PEP 621 / uv) and a
+ * Poetry-style key (`perfgym-py = "^0.1.0"` or an inline table with a
+ * `version` key).
+ */
 const readPyprojectPins = (root: string, pins: DeclaredPin[]): void => {
   const file = path.join(root, "pyproject.toml");
   if (!fs.existsSync(file)) return;
-  for (const rawLine of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    if (rawLine.trimStart().startsWith("#")) continue;
-    const match = /["'](perfgym-py)(?:\[[^\]]*\])?\s*([^"']*)["']/i.exec(rawLine);
-    if (match === null || !isPerfgymPipName(match[1])) continue;
-    const spec = match[2].trim();
+  const push = (name: string, spec: string): void => {
     pins.push({
       ecosystem: "pip",
-      name: normalizePipName(match[1]),
-      spec: spec === "" ? "*" : spec,
+      name: normalizePipName(name),
+      spec: spec.trim() === "" ? "*" : spec.trim(),
       source: "pyproject.toml",
     });
+  };
+  for (const rawLine of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    if (rawLine.trimStart().startsWith("#")) continue;
+    const poetry = /^\s*(perfgym[-_.]py)\s*=\s*(.+)$/i.exec(rawLine);
+    if (poetry !== null && isPerfgymPipName(poetry[1])) {
+      const inline = /version\s*=\s*["']([^"']+)["']/.exec(poetry[2]);
+      const bare = /^["']([^"']*)["']/.exec(poetry[2]);
+      const spec = inline?.[1] ?? bare?.[1];
+      if (spec !== undefined) push(poetry[1], spec);
+      continue;
+    }
+    const match = /["'](perfgym-py)(?:\[[^\]]*\])?\s*([^"']*)["']/i.exec(rawLine);
+    if (match === null || !isPerfgymPipName(match[1])) continue;
+    push(match[1], match[2]);
   }
 };
 
@@ -600,12 +654,18 @@ const npmPackageUrl = (name: string): string =>
 
 const pypiPackageUrl = (name: string): string => `${PYPI_REGISTRY}/${encodeURIComponent(name)}/json`;
 
-const extractPublishedVersions = (ecosystem: PinEcosystem, body: unknown): string[] => {
-  if (body === null || typeof body !== "object") return [];
+/**
+ * Published versions from a registry document, or `null` when the document
+ * has no versions table. A 200 without the table is not an authoritative
+ * "nothing is published" answer, so it must stay unavailable.
+ */
+const extractPublishedVersions = (ecosystem: PinEcosystem, body: unknown): string[] | null => {
+  if (body === null || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
   const table = ecosystem === "npm" ? record.versions : record.releases;
-  if (table === null || typeof table !== "object") return [];
-  return uniqueSorted(Object.keys(table as Record<string, unknown>));
+  if (table === null || typeof table !== "object") return null;
+  const versions = uniqueSorted(Object.keys(table as Record<string, unknown>));
+  return versions.length === 0 ? null : versions;
 };
 
 export interface RegistryFetchOptions {

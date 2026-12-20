@@ -84,6 +84,47 @@ describe("pin verification (#132)", () => {
     expect(ok(">=0.1,<0.2", "0.1.4")).toBe(true);
   });
 
+  it("applies npm x-range semantics to partial versions", () => {
+    const ok = (spec: string, version: string): boolean => satisfiesRange(parseVersionRange(spec)!, version);
+
+    // Bare partials are ranges, not exact versions.
+    expect(ok("0.1", "0.1.5")).toBe(true);
+    expect(ok("0.1", "0.2.0")).toBe(false);
+    expect(ok("1", "1.4.0")).toBe(true);
+    expect(ok("1", "2.0.0")).toBe(false);
+    // Caret on a partial never moves more than the named prefix.
+    expect(ok("^0", "0.5.0")).toBe(true);
+    expect(ok("^0", "1.0.0")).toBe(false);
+    expect(ok("^0.0", "0.0.9")).toBe(true);
+    expect(ok("^0.0", "0.1.0")).toBe(false);
+    expect(ok("^0.0.3", "0.0.3")).toBe(true);
+    expect(ok("^0.0.3", "0.0.4")).toBe(false);
+    expect(ok("^0.1", "0.1.9")).toBe(true);
+    expect(ok("^0.1", "0.2.0")).toBe(false);
+    // Strict comparators with a partial use the x-range boundary too.
+    expect(ok(">1.2", "1.3.0")).toBe(true);
+    expect(ok(">1.2", "1.2.9")).toBe(false);
+    expect(ok("<=1.2", "1.2.9")).toBe(true);
+    expect(ok("<=1.2", "1.3.0")).toBe(false);
+    expect(ok(">=0.1", "0.1.0")).toBe(true);
+    expect(ok("<0.1", "0.0.9")).toBe(true);
+    expect(ok("<0.1", "0.1.0")).toBe(false);
+    // Operator whitespace is normalised.
+    expect(ok(">= 0.1.0", "0.1.0")).toBe(true);
+    expect(ok(">= 0.1.0 < 0.2.0", "0.1.5")).toBe(true);
+  });
+
+  it("keeps npm's prerelease rule: an unnamed prerelease never matches", () => {
+    const ok = (spec: string, version: string): boolean => satisfiesRange(parseVersionRange(spec)!, version);
+
+    expect(ok("^0.1.0", "0.1.1-beta.2")).toBe(false);
+    expect(ok("^0.1.0", "0.1.0")).toBe(true);
+    // A range that names the prerelease on the same tuple does match it...
+    expect(ok(">=0.1.0-beta.1", "0.1.0-beta.2")).toBe(true);
+    // ...but not a prerelease of a different tuple.
+    expect(ok(">=0.1.0-beta.1", "0.1.1-beta.2")).toBe(false);
+  });
+
   it("refuses to guess non-semver specifiers", () => {
     for (const spec of ["workspace:*", "file:../pack", "git+https://example.com/repo", "*", "latest", "!=0.1.0", "^1.0.0 || ^2.0.0", ""]) {
       expect(parseVersionRange(spec), spec).toBeNull();
@@ -130,6 +171,23 @@ describe("pin verification (#132)", () => {
       expect.objectContaining({ ecosystem: "pip", name: "perfgym-py", spec: ">=0.1,<0.2", source: "requirements.txt" }),
     ]);
     expect(pins.some((candidate) => candidate.name === "chalk" || candidate.name === "requests")).toBe(false);
+  });
+
+  it("discovers Poetry-style pyproject pins", () => {
+    write(
+      "pyproject.toml",
+      [
+        "[tool.poetry.dependencies]",
+        'perfgym-py = "^0.1.0"',
+        'perfgym_py = { version = "~0.1.0", optional = true }',
+        'ruff = "^0.1.0"',
+      ].join("\n"),
+    );
+
+    expect(discoverDeclaredPins(testDir)).toEqual([
+      expect.objectContaining({ ecosystem: "pip", name: "perfgym-py", spec: "^0.1.0", source: "pyproject.toml" }),
+      expect.objectContaining({ ecosystem: "pip", name: "perfgym-py", spec: "~0.1.0", source: "pyproject.toml" }),
+    ]);
   });
 
   it("has no pins and no checks for a project without PerfGym dependencies", () => {
@@ -243,6 +301,14 @@ describe("pin verification (#132)", () => {
     );
     expect(versions["@perfgym/eslint-config"]).toEqual(["0.1.0", "0.1.1", "0.2.0"]);
     expect(versions["perfgym-py"]).toEqual(["0.1.0", "0.1.1"]);
+  });
+
+  it("treats a 200 without a versions table as unavailable, not as an empty answer", async () => {
+    const fetchImpl = (async () => response({ message: "a proxy page, not a packument" })) as typeof fetch;
+
+    expect(await fetchRegistryVersions([pin("perfgym", "^0.1.0")], { fetchImpl })).toEqual({
+      perfgym: null,
+    });
   });
 
   it("never fails offline: network errors, non-OK responses and no fetch become null", async () => {
