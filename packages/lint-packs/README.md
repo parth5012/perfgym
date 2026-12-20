@@ -68,3 +68,17 @@ The reusable workflow itself is `.github/workflows/perfgym-gate.yml`
 (`workflow_call`): consumers call it with `perfgym.toml` and a base ref instead
 of re-inventing the wired-up job. Add a new caller by dropping the file into
 `templates/ci/` and adding one mapping entry - no code or doc edit.
+
+### Validating the GitHub caller (pending human evidence)
+
+A real reusable-workflow run needs a pushed branch, which the shipping agent
+must not create. To produce the evidence:
+
+1. Push a branch with this caller and open a PR in a consumer repo that has
+   `perfgym.toml` + `perfgym_gate.py` from `perfgym init --stack <stack>`.
+2. Confirm `.github/workflows/perfgym.yml` appears in the PR checks and that
+   its job is the `perfgym-gate` job of `perfgym-gate.yml` (the log shows the
+   `workflow_call` inputs `base-ref` and `config`).
+3. Seed one violation on the branch, confirm the check goes red, then remove
+   it and confirm green. Link both run URLs in the PR.
+
