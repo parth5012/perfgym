@@ -1,0 +1,45 @@
+# Dependabot template (perfgym #132).
+#
+# Scaffolded by `perfgym init` as a user-owned starter file: adapt the
+# directories and ecosystems to your repo. It opens the bump PRs for the npm
+# and pip pins that `perfgym doctor` verifies.
+#
+# PerfGym's own pack pins live in `.perfgym/manifest.toml` and are moved by
+# `perfgym update`, not by Dependabot - do not add that file here.
+#
+# The PerfGym release train this covers:
+#   npm - perfgym, @perfgym/eslint-config, @perfgym/eslint-plugin-perfgym
+#   pip - perfgym-py
+version: 2
+
+updates:
+  # npm pins (package.json)
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      perfgym-npm:
+        patterns:
+          - "perfgym"
+          - "@perfgym/*"
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # pip pins (requirements.txt / pyproject.toml)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      perfgym-pypi:
+        patterns:
+          - "perfgym-py"
+      pip-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"

@@ -72,7 +72,7 @@ npx perfgym init --stack typescript --dry-run   # print the exact write plan, to
 
 Re-running is safe: identical files are skipped, and differing pack files are refused unless `--force` (an existing `.perfgym.yaml` is never clobbered without `--force`).
 
-The scaffold also writes thin CI callers (`.github/workflows/perfgym.yml`, `.woodpecker.yml`) that call the reusable PerfGym gate workflow; they are user-owned starter files, so adapt the triggers to your repo. See [`packages/lint-packs/README.md`](packages/lint-packs/README.md) for the full pack layout.
+The scaffold also writes thin CI callers (`.github/workflows/perfgym.yml`, `.woodpecker.yml`) that call the reusable PerfGym gate workflow, plus a Dependabot config (`.github/dependabot.yml`) for the npm + pip pins; they are user-owned starter files, so adapt the triggers to your repo. See [`packages/lint-packs/README.md`](packages/lint-packs/README.md) for the full pack layout and the pin-bump/rollback runbook.
 
 ### 1b. Upgrade a scaffolded project
 

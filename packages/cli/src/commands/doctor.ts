@@ -11,6 +11,10 @@
  * - `stale-pack`        — a lint pack pin or file is older than its source;
  * - `lowered-floor`     — a `perfgym.toml` floor sits below the committed one;
  * - `missing-pin`       — a pack the stack needs has no version pin;
+ * - `outdated-pin` / `unknown-pin` — a declared PerfGym dependency pin
+ *   (`package.json` npm, `requirements.txt`/`pyproject.toml` pip) is held
+ *   back or cannot be satisfied by any known version (see `pins.ts`; the
+ *   registry lookup behind it is opt-in and never fails offline);
  * - `modified-file` / `missing-file` / `missing-checksum` — local drift the
  *   manifest cannot explain on its own.
  *
@@ -25,6 +29,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ConfigError, ERR_CONFIG, type OutputFormat } from "../../../core/src/index.js";
 import type { LifecycleCommandResult } from "./lifecycle.js";
+import {
+  checkPins,
+  pinProblems,
+  type PinCheck,
+  type RegistryVersions,
+} from "./pins.js";
 import {
   GATE_ENGINE_PATH,
   GATE_PACK_ID,
@@ -46,6 +56,8 @@ export type DoctorProblemKind =
   | "stale-gate-engine"
   | "stale-pack"
   | "missing-pin"
+  | "outdated-pin"
+  | "unknown-pin"
   | "lowered-floor"
   | "modified-file"
   | "missing-file"
@@ -65,6 +77,8 @@ export interface DoctorSummary {
   packs: number;
   files: number;
   floors: number;
+  /** Declared dependency pins that were inspected (npm + pip). */
+  pins: number;
   problems: number;
 }
 
@@ -74,6 +88,8 @@ export interface DoctorReport {
   manifestPath: string;
   perfgymVersion: string;
   summary: DoctorSummary;
+  /** PerfGym dependency pins declared by the project (empty when none). */
+  pins: PinCheck[];
   problems: DoctorProblem[];
 }
 
@@ -83,6 +99,12 @@ export interface DoctorCommandOptions {
   format: OutputFormat;
   /** Pack template root to compare against (defaults to the installed packs). */
   packsRoot?: string;
+  /**
+   * Published npm/PyPI versions per package, when the caller opted into a
+   * registry check. Absent means offline: pins are verified against the
+   * versions this install ships only.
+   */
+  registryVersions?: RegistryVersions;
 }
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -98,6 +120,8 @@ const KIND_ORDER: readonly DoctorProblemKind[] = [
   "stale-gate-engine",
   "stale-pack",
   "missing-pin",
+  "outdated-pin",
+  "unknown-pin",
   "lowered-floor",
   "modified-file",
   "missing-file",
@@ -122,6 +146,7 @@ const manifestConfigError = (reason: "missing" | "invalid", message: string): Co
 export function inspectProject(
   cwd: string = process.cwd(),
   packsRoot: string = resolveLintPacksRoot(),
+  registryVersions?: RegistryVersions,
 ): DoctorReport {
   const root = path.resolve(cwd);
   const manifestFile = path.join(root, MANIFEST_PATH);
@@ -295,6 +320,23 @@ export function inspectProject(
     }
   }
 
+  // --- Pins: PerfGym dependency pins the consumer declares in its own
+  // manifests. Offline this only knows the versions this install ships; the
+  // registry lookup is opt-in and an unavailable lookup is never a problem.
+  const pins = checkPins({
+    root,
+    packsRoot,
+    ...(registryVersions === undefined ? {} : { registryVersions }),
+  });
+  for (const pinProblem of pinProblems(pins)) {
+    problems.push({
+      kind: pinProblem.kind,
+      subject: pinProblem.subject,
+      message: pinProblem.message,
+      fix: pinProblem.fix,
+    });
+  }
+
   // A lowered floor also changes perfgym.toml's checksum; report the specific
   // floor line instead of a duplicate generic drift line for that file. A
   // deliberately raised floor keeps the generic line (the manifest drifted).
@@ -317,8 +359,10 @@ export function inspectProject(
       packs: expectedPacks.size,
       files: trackedFiles.length,
       floors: floorKeys.length,
+      pins: pins.length,
       problems: sorted.length,
     },
+    pins,
     problems: sorted,
   };
 }
@@ -327,10 +371,29 @@ const KIND_LABEL: Readonly<Record<DoctorProblemKind, string>> = {
   "stale-gate-engine": "stale gate engine",
   "stale-pack": "stale pack",
   "missing-pin": "missing pin",
+  "outdated-pin": "outdated pin",
+  "unknown-pin": "unknown pin",
   "lowered-floor": "lowered floor",
   "modified-file": "modified file",
   "missing-file": "missing file",
   "missing-checksum": "missing checksum",
+};
+
+/** One compact line for the dependency pins, or none when nothing is pinned. */
+const renderPinSummary = (pins: readonly PinCheck[]): string[] => {
+  if (pins.length === 0) return [];
+  const count = (status: PinCheck["status"]): number =>
+    pins.filter((pin) => pin.status === status).length;
+  const npm = pins.filter((pin) => pin.ecosystem === "npm").length;
+  const lines = [
+    `- **Pins:** ${pins.length} declared (npm ${npm}, pip ${pins.length - npm}): ${count("current")} current, ${count("outdated")} outdated, ${count("ahead")} ahead, ${count("unknown-version")} unresolved, ${count("unavailable")} registry-unavailable, ${count("skipped")} skipped`,
+  ];
+  if (pins.every((pin) => !pin.registryChecked)) {
+    lines.push(
+      "  - Registry lookup is opt-in: re-run `perfgym doctor --registry` to check pins against npm/PyPI (best-effort, never fails offline).",
+    );
+  }
+  return lines;
 };
 
 export function renderDoctorMarkdown(report: DoctorReport): string {
@@ -338,8 +401,9 @@ export function renderDoctorMarkdown(report: DoctorReport): string {
     "### 🩺 PerfGym Doctor",
     "",
     `- **Manifest:** \`${report.manifestPath}\` (stack \`${report.stack}\`)`,
-    `- **Checked:** ${report.summary.packs} pack pin(s), ${report.summary.files} file(s), ${report.summary.floors} floor(s)`,
+    `- **Checked:** ${report.summary.packs} pack pin(s), ${report.summary.files} file(s), ${report.summary.floors} floor(s), ${report.summary.pins} dependency pin(s)`,
     `- **Problems:** ${report.summary.problems}`,
+    ...renderPinSummary(report.pins),
   ];
   if (report.ok) {
     lines.push(
@@ -366,6 +430,7 @@ export function doctorJson(report: DoctorReport): string {
       manifestPath: report.manifestPath,
       perfgymVersion: report.perfgymVersion,
       summary: report.summary,
+      pins: report.pins,
       problems: report.problems,
     },
     null,
@@ -380,7 +445,7 @@ export function doctorJson(report: DoctorReport): string {
  * stdout); only an unusable project throws `ConfigError` (exit 2).
  */
 export function runDoctorCommand(options: DoctorCommandOptions): LifecycleCommandResult {
-  const report = inspectProject(options.cwd, options.packsRoot);
+  const report = inspectProject(options.cwd, options.packsRoot, options.registryVersions);
   return {
     text: options.format === "json" ? doctorJson(report) : renderDoctorMarkdown(report),
     exitCode: report.ok ? 0 : 1,

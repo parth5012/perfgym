@@ -39,6 +39,7 @@ import { runComponentCommand } from "./commands/component.js";
 import { runWatchCommand } from "./commands/watch.js";
 import { runCiCommand } from "./commands/ci.js";
 import { runDoctorCommand } from "./commands/doctor.js";
+import { discoverDeclaredPins, fetchRegistryVersions } from "./commands/pins.js";
 import { runUpdateCommand } from "./commands/update.js";
 import {
   runStatusCommand,
@@ -1158,9 +1159,14 @@ program
 program
   .command("doctor")
   .description("Check a scaffolded project for drift: stale gate/pack, lowered floors, missing pins")
+  .option(
+    "--registry",
+    "Also check declared npm/pip pins against the registry (best-effort; never fails offline)",
+    false,
+  )
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
-  .action(async (options: OutputOptions) => {
+  .action(async (options: OutputOptions & { registry?: boolean }) => {
     let formatter: OutputFormatter;
     try {
       formatter = resolveFormatter(options);
@@ -1169,7 +1175,14 @@ program
       return;
     }
 
-    await runLifecycle(formatter, options, (format) => Promise.resolve(runDoctorCommand({ format })));
+    await runLifecycle(formatter, options, async (format) => {
+      const registryVersions =
+        options.registry === true ? await fetchRegistryVersions(discoverDeclaredPins(process.cwd())) : undefined;
+      return runDoctorCommand({
+        format,
+        ...(registryVersions === undefined ? {} : { registryVersions }),
+      });
+    });
   });
 
 // ============================================================================
