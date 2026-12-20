@@ -113,16 +113,77 @@ exit 1
 
 Restored with `git checkout -- .`; gate returned to `PASSED` (exit 0).
 
-`perfgym lint` on a scratch file (built-in `perfgym:typescript-perf` preset) also reported:
+`perfgym lint` on the same scratch file (built-in `perfgym:typescript-perf` preset).
+Re-run on 2026-12-20 at `a427cbe` with the worktree CLI, exact commands and output:
 
-```json
-{ "passed": false, "totalPenalty": 50,
+```text
+$ node <perfgym-worktree>/bin/perfgym.js lint --files frontend/src/scratch-lint-original.ts --format json
+{
+  "passed": false,
+  "totalPenalty": 50,
   "matches": [
-    { "ruleId": "no-any-cast", "line": 3, "action": "disqualify" },
-    { "ruleId": "no-any-cast", "line": 3, "action": "disqualify" },
-    { "ruleId": "no-await-in-loops", "line": 6, "penalty": 50 } ] }
+    {
+      "ruleId": "no-any-cast",
+      "file": "frontend/src/scratch-lint-original.ts",
+      "line": 3,
+      "column": null,
+      "message": "Unsafe cast to 'any' detected",
+      "penalty": 0,
+      "action": "disqualify",
+      "codeSnippet": null
+    },
+    {
+      "ruleId": "no-any-cast",
+      "file": "frontend/src/scratch-lint-original.ts",
+      "line": 3,
+      "column": null,
+      "message": "Explicit `any` cast detected; type weakening is not allowed",
+      "penalty": 0,
+      "action": "disqualify",
+      "codeSnippet": null
+    },
+    {
+      "ruleId": "no-await-in-loops",
+      "file": "frontend/src/scratch-lint-original.ts",
+      "line": 6,
+      "column": null,
+      "message": "Avoid serial awaits inside loops; use Promise.all or chunking",
+      "penalty": 50,
+      "action": "penalize",
+      "codeSnippet": null
+    }
+  ]
+}
 exit 1
 ```
+
+The minimal loop shape on its own (`scratch-lint-exact.ts`, exactly
+`for (const row of rows) { await handle(row); }`) also matches:
+
+```text
+$ node <perfgym-worktree>/bin/perfgym.js lint --files frontend/src/scratch-lint-exact.ts --format json
+{
+  "passed": false,
+  "totalPenalty": 50,
+  "matches": [
+    {
+      "ruleId": "no-await-in-loops",
+      "file": "frontend/src/scratch-lint-exact.ts",
+      "line": 1,
+      "column": null,
+      "message": "Avoid serial awaits inside loops; use Promise.all or chunking",
+      "penalty": 50,
+      "action": "penalize",
+      "codeSnippet": null
+    }
+  ]
+}
+exit 1
+```
+
+The shipped pattern is `for (const $VAR of $ARR) { await $FUNC($$$ARGS); }`
+(`packages/linter/src/defaults/rules.yaml`), so the loop body must be exactly
+one `await` statement; extra statements in the body make it miss.
 
 Observation: the typed `export let typedCounter: number = 0;` line was **not** matched by the built-in preset, while the ast-grep pack catches it. The pack's `preset.yaml` is not scaffolded and `extends:` only accepts built-in preset names (see follow-up F5).
 
