@@ -16,19 +16,26 @@ import {
   FileNotFoundError,
   RuleExistsError,
   RuleValidationError,
+  matchesGlob,
   type LintViolation,
   type PerfGymConfig,
 } from "../../../core/src/index.js";
 import {
   BUILTIN_PRESETS,
+  checkFixSafety,
+  evaluateWhenType,
+  isFixTemplate,
   loadDefaultRules,
   parseAndMatchSpec,
   parseRules,
+  parseWhenTypePredicate,
   type AstRule,
+  type FixSafetyOutcome,
   type ResolvedRuleEntry,
   type RuleSeverity,
   type RuleSource,
   type RuleTier,
+  type WhenTypeCandidate,
 } from "../../../linter/src/index.js";
 import {
   CONFIG_FILE_NAME,
@@ -62,6 +69,7 @@ export interface RuleListEntry {
   readonly fix?: string;
   readonly tier?: RuleTier;
   readonly provisional?: boolean;
+  readonly whenType?: string;
   readonly inside?: string | string[];
   readonly kind?: string;
   readonly has?: string | string[];
@@ -151,6 +159,7 @@ export interface RulesAddOptions {
   follows?: string | string[];
   fix?: string;
   tier?: RuleTier;
+  whenType?: string;
   bad: string;
   good?: string;
   edgeFlag?: string;
@@ -199,6 +208,20 @@ export interface RulesTrialViolation {
   readonly fix?: string;
 }
 
+export interface RulesTrialTypeAware {
+  readonly predicate: string;
+  readonly checked: number;
+  readonly matched: number;
+  readonly costMs: number;
+  readonly errors: readonly string[];
+}
+
+export interface RulesTrialFixCheck {
+  readonly checked: number;
+  readonly passed: boolean;
+  readonly failures: readonly string[];
+}
+
 export interface RulesTrialOutcome {
   readonly id: string;
   readonly passed: boolean;
@@ -209,6 +232,8 @@ export interface RulesTrialOutcome {
   readonly filesAffected: readonly string[];
   readonly trialPath: string;
   readonly corpusSummary: RulesTestOutcome | null;
+  readonly typeAware: RulesTrialTypeAware | null;
+  readonly fixCheck: RulesTrialFixCheck | null;
   readonly nextCommand: string;
   readonly undoCommand: string;
 }
@@ -277,6 +302,7 @@ export interface RulesOverrideOptions {
   fix?: string;
   enabled?: boolean;
   tier?: RuleTier;
+  whenType?: string;
   pattern?: string;
   kind?: string;
   inside?: string | string[];
@@ -331,6 +357,7 @@ function toRuleListEntry(entry: ResolvedRuleEntry): RuleListEntry {
     ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
     ...(rule.tier !== undefined ? { tier: rule.tier } : {}),
     ...(rule.provisional !== undefined ? { provisional: rule.provisional } : {}),
+    ...(rule.whenType !== undefined ? { whenType: rule.whenType } : {}),
     ...(rule.inside !== undefined ? { inside: rule.inside } : {}),
     ...(rule.kind !== undefined ? { kind: rule.kind } : {}),
     ...(rule.has !== undefined ? { has: rule.has } : {}),
@@ -585,6 +612,7 @@ function buildRuleYamlNode(rule: AstRule): Record<string, unknown> {
     ...(rule.fix !== undefined ? { fix: rule.fix } : {}),
     ...(rule.tier !== undefined ? { tier: rule.tier } : {}),
     ...(rule.provisional !== undefined ? { provisional: rule.provisional } : {}),
+    ...(rule.whenType !== undefined ? { when_type: rule.whenType } : {}),
   };
 }
 
@@ -1069,6 +1097,19 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
       message: `Invalid tier "${options.tier}".`,
     });
   }
+  const whenType = options.whenType?.trim();
+  if (whenType !== undefined && whenType.length > 0) {
+    try {
+      parseWhenTypePredicate(whenType);
+    } catch (err) {
+      throw new RuleValidationError({
+        code: ERR_RULE_VALIDATION,
+        field: "whenType",
+        hint: 'Use "returns <Type>" (matched call returns that type) or "is <Type>".',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   if (options.severity !== undefined && !VALID_SEVERITIES.has(options.severity)) {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
@@ -1111,6 +1152,7 @@ export function handleRulesAdd(options: RulesAddOptions): RulesAddOutcome {
       : {}),
     tier,
     ...(provisional ? { provisional: true } : {}),
+    ...(whenType !== undefined && whenType.length > 0 ? { whenType } : {}),
   };
 
   const ext = extensionForLanguage(language);
@@ -1336,10 +1378,20 @@ export async function handleRulesTrial(
   }));
   const filesAffected = [...new Set(newViolations.map((v) => v.file))];
 
+  let passed = withOutcome.scanErrors.length === 0;
+  const typeAware = await runTrialTypeAware(cwd, found.rule, added);
+  if (typeAware !== null && (typeAware.errors.length > 0 || (typeAware.checked > 0 && typeAware.matched === 0))) {
+    passed = false;
+  }
+  const fixCheck = runTrialFixCheck(cwd, found.rule);
+  if (fixCheck !== null && !fixCheck.passed) {
+    passed = false;
+  }
+
   const trialRelPath = path.join(TRIALS_DIR_REL, `${options.id}.json`);
   const outcome: RulesTrialOutcome = {
     id: options.id,
-    passed: withOutcome.scanErrors.length === 0,
+    passed,
     costMs,
     withoutCount: withoutOutcome.violations.length,
     withCount: withOutcome.violations.length,
@@ -1347,6 +1399,8 @@ export async function handleRulesTrial(
     filesAffected,
     trialPath: trialRelPath,
     corpusSummary,
+    typeAware,
+    fixCheck,
     nextCommand: `perfgym rules promote ${options.id} --to error`,
     undoCommand: `perfgym rules remove ${options.id} --yes`,
   };
@@ -1356,6 +1410,107 @@ export async function handleRulesTrial(
   fs.writeFileSync(trialAbsPath, `${JSON.stringify(outcome, null, 2)}\n`, "utf8");
 
   return outcome;
+}
+
+/**
+ * Pre-promotion type-aware step (#138): re-locate the pattern matches that the
+ * trial flagged and ask the TypeScript checker whether each one satisfies the
+ * rule's `whenType` predicate. Never runs during a normal lint scan.
+ */
+async function runTrialTypeAware(
+  cwd: string,
+  rule: AstRule,
+  added: readonly LintViolation[],
+): Promise<RulesTrialTypeAware | null> {
+  if (rule.whenType === undefined) return null;
+  const linesByFile = new Map<string, Set<number>>();
+  for (const violation of added) {
+    if (violation.ruleId !== rule.id) continue;
+    const lines = linesByFile.get(violation.file) ?? new Set<number>();
+    lines.add(violation.line);
+    linesByFile.set(violation.file, lines);
+  }
+
+  const candidates: WhenTypeCandidate[] = [];
+  for (const [file, lines] of linesByFile) {
+    let content: string;
+    try {
+      content = fs.readFileSync(path.resolve(cwd, file), "utf8");
+    } catch {
+      continue;
+    }
+    const language = rule.language ?? matcherLanguageForFixture(file);
+    const result = parseAndMatchSpec(rule, content, language);
+    if (result.error) continue;
+    for (const match of result.matches) {
+      if (!lines.has(match.line + 1)) continue;
+      candidates.push({
+        file: path.resolve(cwd, file),
+        line: match.line,
+        column: match.column,
+        endLine: match.endLine,
+        endColumn: match.endColumn,
+      });
+    }
+  }
+
+  try {
+    const evaluation = await evaluateWhenType({
+      root: cwd,
+      predicate: rule.whenType,
+      candidates,
+    });
+    const errors = [...evaluation.errors];
+    if (evaluation.checked > 0 && evaluation.matched === 0) {
+      errors.push(
+        `whenType "${evaluation.predicate}" matched none of the ${evaluation.checked} pattern match(es).`,
+      );
+    }
+    return {
+      predicate: evaluation.predicate,
+      checked: evaluation.checked,
+      matched: evaluation.matched,
+      costMs: evaluation.costMs,
+      errors,
+    };
+  } catch (err) {
+    return {
+      predicate: rule.whenType,
+      checked: candidates.length,
+      matched: 0,
+      costMs: 0,
+      errors: [err instanceof Error ? err.message : String(err)],
+    };
+  }
+}
+
+/** Trial-time autofix proof (#138): a fix template must be safe on every bad fixture. */
+function runTrialFixCheck(cwd: string, rule: AstRule): RulesTrialFixCheck | null {
+  if (rule.fix === undefined || !isFixTemplate(rule.fix)) return null;
+  const fixtures = readExistingRuleFixtures(cwd, rule.id).filter((f) => f.expectation === "catch");
+  const failures: string[] = [];
+  for (const fixture of fixtures) {
+    const content = fs.readFileSync(fixture.absPath, "utf8");
+    const language = matcherLanguageForFixture(fixture.name, rule.language);
+    const safety = checkFixSafety(rule as AstRule & { fix: string }, content, language);
+    if (!safety.passed) {
+      failures.push(`${fixture.name}: ${describeFixSafety(safety.reason, safety.reLintMatches)}`);
+    }
+  }
+  return { checked: fixtures.length, passed: failures.length === 0, failures };
+}
+
+function describeFixSafety(reason: FixSafetyOutcome["reason"], reLintMatches: number): string {
+  switch (reason) {
+    case "error":
+      return "fix template could not be applied";
+    case "still-matches":
+      return `re-lint still flags ${reLintMatches === -1 ? "the rule (scan error)" : `${reLintMatches} match(es)`}`;
+    case "not-idempotent":
+      return "second apply is not a no-op (fix is not idempotent)";
+    default:
+      return "fix is not safe";
+  }
 }
 
 const PACK_RULES_REL = path.join("packages", "linter", "src", "defaults", "rules.yaml");
@@ -1381,6 +1536,7 @@ function describeRuleFields(rule: AstRule): string[] {
     `penalty: ${rule.penalty}`,
     `action: ${rule.action ?? "penalize"}`,
     ...(rule.tier !== undefined ? [`tier: ${rule.tier}`] : []),
+    ...(rule.whenType !== undefined ? [`whenType: ${rule.whenType}`] : []),
     ...(rule.pattern !== undefined ? [`pattern: ${rule.pattern}`] : []),
     ...(rule.kind !== undefined ? [`kind: ${rule.kind}`] : []),
     ...(rule.inside !== undefined ? [`inside: ${[rule.inside].flat().join(", ")}`] : []),
@@ -1497,12 +1653,12 @@ function handleRulesPromoteToPack(
     });
   }
 
-  if (rule.tier === "type-aware") {
+  if (rule.tier === "type-aware" && rule.whenType === undefined) {
     throw new RuleValidationError({
       code: ERR_RULE_VALIDATION,
       field: "to",
-      hint: "Use '--to error' for this project; type-aware rules join the pack with Map 21.",
-      message: `Type-aware rule "${options.id}" cannot join the built-in pack yet (until the Map 21 ticket).`,
+      hint: `Add the type predicate first: perfgym rules override ${options.id} --when-type "returns Promise" --yes. Or use '--to error' to enforce it in this project.`,
+      message: `Type-aware rule "${options.id}" needs a whenType predicate before it can join the built-in pack.`,
     });
   }
 
@@ -1722,6 +1878,7 @@ export function handleRulesOverride(options: RulesOverrideOptions): RulesOverrid
   if (options.fix !== undefined) patch.fix = options.fix;
   if (options.enabled !== undefined) patch.enabled = options.enabled;
   if (options.tier !== undefined) patch.tier = options.tier;
+  if (options.whenType !== undefined) patch.when_type = options.whenType;
   if (options.pattern !== undefined) patch.pattern = options.pattern;
   if (options.kind !== undefined) patch.kind = options.kind;
   if (options.inside !== undefined) patch.inside = options.inside;
@@ -1884,5 +2041,175 @@ export function handleRulesRemove(options: RulesRemoveOptions): RulesRemoveOutco
     deletedFiles,
     message: `Removed "${options.id}" from ${CONFIG_FILE_NAME} and cleaned ${deletedFiles.length} artifact(s).`,
     undoCommand,
+  };
+}
+
+// --- Autofix application (#138) ---------------------------------------------
+
+export interface RulesFixOptions {
+  cwd?: string;
+  id: string;
+  files?: string[];
+  /** Write the rewrite. Without it the command only previews diffs. */
+  apply?: boolean;
+}
+
+export interface RulesFixFileOutcome {
+  readonly file: string;
+  readonly status: "clean" | "fixed" | "rejected" | "error";
+  readonly applied: number;
+  readonly reason?: string;
+  readonly diff?: string;
+  /** True when a failed write was undone and the original content restored. */
+  readonly rolledBack?: boolean;
+}
+
+export interface RulesFixOutcome {
+  readonly id: string;
+  readonly dryRun: boolean;
+  readonly files: readonly RulesFixFileOutcome[];
+  readonly fixedFiles: readonly string[];
+  readonly rejectedFiles: readonly string[];
+  readonly message: string;
+  readonly undoCommand: string;
+}
+
+function discoverFilesByPatterns(root: string, patterns: readonly string[]): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".perfgym") continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        const rel = path.relative(root, full).replace(/\\/g, "/");
+        if (patterns.some((pattern) => matchesGlob(pattern, rel))) out.push(rel);
+      }
+    }
+  };
+  walk(root);
+  return out.sort();
+}
+
+/**
+ * Apply a rule's `fix` template behind an explicit flag. Each file goes through
+ * the safety loop first (apply -> re-lint clean -> second apply no-op); a file
+ * that fails it is reported and left byte-identical. A write that fails is
+ * rolled back to the original content.
+ */
+export function handleRulesFix(options: RulesFixOptions): RulesFixOutcome {
+  const cwd = options.cwd ?? process.cwd();
+  validateRuleIdOrThrow(options.id);
+  const configPath = path.join(cwd, CONFIG_FILE_NAME);
+  const config = loadConfig(cwd);
+  const entries = resolveConfigRulesWithSource(config, configPath, true);
+  const found = entries.find((entry) => entry.rule.id === options.id);
+  if (!found) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "id",
+      hint: `Add "${options.id}" first or run 'perfgym rules list'.`,
+      message: `Rule "${options.id}" not found in config or presets.`,
+    });
+  }
+  const rule = found.rule;
+  if (rule.fix === undefined || !isFixTemplate(rule.fix)) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "fix",
+      hint: 'Give the rule a rewrite template with metavariables, e.g. --fix "Promise.all($ARR)".',
+      message:
+        rule.fix === undefined
+          ? `Rule "${options.id}" has no fix template to apply.`
+          : `Rule "${options.id}" fix is a display hint, not a rewrite template.`,
+    });
+  }
+
+  const files =
+    options.files !== undefined && options.files.length > 0
+      ? options.files
+      : discoverFilesByPatterns(cwd, config.target.files);
+
+  const results: RulesFixFileOutcome[] = [];
+  for (const file of files) {
+    const abs = path.resolve(cwd, file);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      results.push({ file, status: "error", applied: 0, reason: "file not found" });
+      continue;
+    }
+    const original = fs.readFileSync(abs, "utf8");
+    const language = matcherLanguageForFixture(file, rule.language);
+    const safety = checkFixSafety(rule as AstRule & { fix: string }, original, language);
+
+    if (!safety.passed) {
+      results.push({
+        file,
+        status: "rejected",
+        applied: safety.firstApply.applied,
+        reason: describeFixSafety(safety.reason, safety.reLintMatches),
+      });
+      continue;
+    }
+    if (safety.firstApply.applied === 0) {
+      results.push({ file, status: "clean", applied: 0 });
+      continue;
+    }
+
+    const diff = generateUnifiedDiff(original, safety.firstApply.output, {
+      fromLabel: `a/${file}`,
+      toLabel: `b/${file}`,
+    });
+    if (options.apply !== true) {
+      results.push({ file, status: "fixed", applied: safety.firstApply.applied, diff });
+      continue;
+    }
+
+    try {
+      fs.writeFileSync(abs, safety.firstApply.output, "utf8");
+      if (fs.readFileSync(abs, "utf8") !== safety.firstApply.output) {
+        throw new Error("written content did not read back");
+      }
+      results.push({ file, status: "fixed", applied: safety.firstApply.applied, diff });
+    } catch (err) {
+      let rolledBack: boolean;
+      try {
+        fs.writeFileSync(abs, original, "utf8");
+        rolledBack = fs.readFileSync(abs, "utf8") === original;
+      } catch {
+        rolledBack = false;
+      }
+      results.push({
+        file,
+        status: "error",
+        applied: 0,
+        reason: err instanceof Error ? err.message : String(err),
+        rolledBack,
+      });
+    }
+  }
+
+  const fixedFiles = results.filter((r) => r.status === "fixed").map((r) => r.file);
+  const rejectedFiles = results
+    .filter((r) => r.status === "rejected" || r.status === "error")
+    .map((r) => r.file);
+  const totalApplied = results.reduce((sum, r) => sum + r.applied, 0);
+  const dryRun = options.apply !== true;
+
+  const message = dryRun
+    ? `Preview: would rewrite ${totalApplied} match(es) in ${fixedFiles.length} file(s). Nothing written.`
+    : `Rewrote ${totalApplied} match(es) in ${fixedFiles.length} file(s).${
+        rejectedFiles.length > 0 ? ` Left ${rejectedFiles.length} file(s) unchanged.` : ""
+      }`;
+
+  return {
+    id: options.id,
+    dryRun,
+    files: results,
+    fixedFiles,
+    rejectedFiles,
+    message,
+    undoCommand: `git checkout -- ${fixedFiles.join(" ") || "<files>"}`,
   };
 }

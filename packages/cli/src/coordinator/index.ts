@@ -75,6 +75,7 @@ import {
 
 import {
   handleRulesAdd as handleRulesAddImpl,
+  handleRulesFix as handleRulesFixImpl,
   handleRulesList as handleRulesListImpl,
   handleRulesOverride as handleRulesOverrideImpl,
   handleRulesPromote as handleRulesPromoteImpl,
@@ -85,6 +86,8 @@ import {
   handleRulesTrial as handleRulesTrialImpl,
   type RulesAddOptions,
   type RulesAddOutcome,
+  type RulesFixOptions,
+  type RulesFixOutcome,
   type RulesListOptions,
   type RulesListOutcome,
   type RulesOverrideOptions,
@@ -1427,6 +1430,10 @@ export class McpServerCoordinator {
 
   public handleRulesPromote(options: RulesPromoteOptions): RulesPromoteOutcome {
     return handleRulesPromoteImpl({ ...options, cwd: options.cwd ?? this.rootDir });
+  }
+
+  public handleRulesFix(options: RulesFixOptions): RulesFixOutcome {
+    return handleRulesFixImpl({ ...options, cwd: options.cwd ?? this.rootDir });
   }
 
   public handleRulesOverride(options: RulesOverrideOptions): RulesOverrideOutcome {

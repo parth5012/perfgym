@@ -192,7 +192,7 @@ describe("perfgym rules promote --to pack (#137)", () => {
     );
   });
 
-  it("refuses a type-aware rule with a Map 21 hint", () => {
+  it("refuses a type-aware rule without a predicate, then accepts it once whenType exists", () => {
     const add = runCliProc(project, [
       "rules",
       "add",
@@ -216,8 +216,23 @@ describe("perfgym rules promote --to pack (#137)", () => {
     expect(res.status).toBe(2);
     const err = JSON.parse(res.stdout) as { error: { kind: string; message: string; details: { hint: string } } };
     expect(err.error.kind).toBe("RuleValidationError");
-    expect(err.error.message).toContain("Map 21");
-    expect(err.error.details.hint).toContain("--to error");
+    expect(err.error.message).toContain("whenType");
+    expect(err.error.details.hint).toContain("--when-type");
+
+    const override = runCliProc(project, [
+      "rules", "override", "typed-await", "--when-type", "returns Promise", "--yes", "--format", "json",
+    ]);
+    expect(override.status).toBe(0);
+
+    const promoted = runCliProc(project, [
+      "rules", "promote", "typed-await", "--to", "pack", "--yes", "--format", "json",
+    ]);
+    expect(promoted.status).toBe(0);
+    const promotedDoc = JSON.parse(promoted.stdout) as { status: string };
+    expect(promotedDoc.status).toBe("promoted");
+    const packText = fs.readFileSync(packPath, "utf8");
+    expect(packText).toContain("id: typed-await");
+    expect(packText).toContain("when_type: returns Promise");
   });
 
   it("refuses a duplicate pack id with a side-by-side conflict", () => {

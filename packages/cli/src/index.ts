@@ -51,6 +51,7 @@ import {
 } from "./commands/lifecycle.js";
 import {
   runRulesAddCommand,
+  runRulesFixCommand,
   runRulesListCommand,
   runRulesOverrideCommand,
   runRulesPromoteCommand,
@@ -883,10 +884,14 @@ rulesCommand
   .option("--action <action>", "penalize (default) or disqualify")
   .option("--language <lang>", "Matcher language override (typescript, tsx, javascript, jsx)")
   .option("--tier <tier>", "pattern (default), structural, or type-aware")
+  .option("--when-type <predicate>", 'Type-aware tier: "returns <Type>" or "is <Type>"')
   .option("--inside <kinds...>", "Optional enclosing AST node kind(s)")
   .option("--has <kinds...>", "Structural tier: node must contain one of these AST kinds")
   .option("--not <kinds...>", "Structural tier: node must NOT contain one of these AST kinds")
   .option("--follows <kinds...>", "Structural tier: node must follow one of these AST kinds")
+  .option("--generate", "Draft the pattern from --bad/--good with the configured LLM driver", false)
+  .option("--provider <provider>", "LLM provider for --generate (openai, anthropic, google)")
+  .option("--model <model>", "LLM model for --generate")
   .option("--dry-run", "Preview diff and corpus proof without writing files", false)
   .option("--yes", "Confirm writing fixtures and updating .perfgym.yaml", false)
   .option(...OUTPUT_OPTIONS[0])
@@ -933,6 +938,26 @@ rulesCommand
   });
 
 rulesCommand
+  .command("fix <id>")
+  .description("Apply a rule's fix template (preview by default, --apply writes)")
+  .option("--files <files...>", "Limit rewrites to specific files")
+  .option("--apply", "Write the rewrites after the safety checks pass", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(
+    async (id: string, options: { files?: string[]; apply?: boolean } & OutputOptions) => {
+      await withRulesAction(options, (format) =>
+        runRulesFixCommand({
+          id,
+          format,
+          ...(options.files !== undefined ? { files: options.files } : {}),
+          apply: options.apply,
+        }),
+      );
+    },
+  );
+
+rulesCommand
   .command("promote <id>")
   .description("Turn a rule on for real: --to error (this project) or --to pack (built-in pack)")
   .option("--to <target>", 'Promotion target: "error" or "pack"')
@@ -968,6 +993,7 @@ rulesCommand
   .option("--fix <text>", "Override the suggested fix")
   .option("--enabled <boolean>", "true to enable, false to disable")
   .option("--tier <tier>", "pattern, structural, or type-aware")
+  .option("--when-type <predicate>", 'Type-aware tier: "returns <Type>" or "is <Type>"')
   .option("--pattern <pattern>", "Override the ast-grep pattern")
   .option("--kind <kind>", "Override the structural node kind")
   .option("--inside <kinds...>", "Override enclosing AST node kind(s)")
@@ -990,6 +1016,7 @@ rulesCommand
         fix?: string;
         enabled?: string;
         tier?: string;
+        whenType?: string;
         pattern?: string;
         kind?: string;
         inside?: string[];
@@ -1015,6 +1042,7 @@ rulesCommand
           ...(options.fix !== undefined ? { fix: options.fix } : {}),
           ...(parsedEnabled !== undefined ? { enabled: parsedEnabled } : {}),
           ...(options.tier !== undefined ? { tier: options.tier } : {}),
+          ...(options.whenType !== undefined ? { whenType: options.whenType } : {}),
           ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
           ...(options.kind !== undefined ? { kind: options.kind } : {}),
           ...(options.inside !== undefined ? { inside: options.inside } : {}),

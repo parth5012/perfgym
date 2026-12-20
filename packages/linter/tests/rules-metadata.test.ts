@@ -128,6 +128,36 @@ describe("Rule fix, tier, provisional metadata & provenance (#136)", () => {
     expect(merged?.severity).toBe("error");
   });
 
+  it("accepts whenType (and when_type) and merges it from an override (#138)", () => {
+    const parsed = RuleSchema.parse({
+      id: "promise-call",
+      message: "Await the promise",
+      severity: "warning",
+      penalty: 10,
+      pattern: "load($$$)",
+      tier: "type-aware",
+      provisional: true,
+      when_type: "returns Promise",
+    });
+    expect(parsed.whenType).toBe("returns Promise");
+
+    expect(() =>
+      RuleSchema.parse({
+        id: "bad-predicate",
+        message: "m",
+        severity: "warning",
+        penalty: 1,
+        pattern: "load($$$)",
+        whenType: "matches Promise",
+      }),
+    ).toThrow(/invalid whenType/);
+
+    const resolved = resolveRules({
+      rules: [{ id: "no-await-in-loops", whenType: "returns Promise" }],
+    });
+    expect(resolved.find((r) => r.id === "no-await-in-loops")?.whenType).toBe("returns Promise");
+  });
+
   it("propagates fix onto LintViolation and renders it in markdown and JSON formatters", async () => {
     const file = path.join(tmpDir, "sample.ts");
     fs.writeFileSync(file, "const data = legacyHelper('1 + 1');\n", "utf8");

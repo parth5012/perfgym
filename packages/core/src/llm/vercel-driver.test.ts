@@ -22,6 +22,45 @@ describe("VercelAiSdkDriver", () => {
     }
   });
 
+  it("drafts a rule pattern from bad/good examples through the same model", async () => {
+    const mockModel = createMockModel(async () => ({
+      rawCall: {},
+      finishReason: "stop",
+      usage: { inputTokens: { total: 20 }, outputTokens: { total: 5 } },
+      warnings: [],
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            pattern: "legacyCall($A)",
+            explanation: "Matches the legacy call and captures its argument.",
+          }),
+        },
+      ],
+    }));
+
+    const driver = new VercelAiSdkDriver({ provider: "openai", model: "gpt-4o-mini" }, mockModel);
+    const result = await driver.draftRulePattern({
+      bad: "legacyCall(1);",
+      good: "modernCall(1);",
+      language: "typescript",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.pattern).toBe("legacyCall($A)");
+    expect(result.explanation).toContain("legacy call");
+    expect(driver.getUsageTracker().getCumulativeUsage().totalTokens).toBe(25);
+  });
+
+  it("returns a clear error when rule drafting fails", async () => {
+    const mockModel = createMockModel(async () => {
+      throw new Error("overloaded");
+    });
+    const driver = new VercelAiSdkDriver({ provider: "openai" }, mockModel);
+    const result = await driver.draftRulePattern({ bad: "legacyCall(1);" });
+    expect(result.pattern).toBe("");
+    expect(result.error).toContain("overloaded");
+  });
+
   it("accumulates tokens across calls and returns null cost for unknown models", async () => {
     const mockModel = createMockModel(async () => ({
       rawCall: {},

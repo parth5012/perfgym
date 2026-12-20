@@ -9,6 +9,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ConfigError, ERR_CONFIG, type LintViolation } from "../../core/src/index.js";
 import type { AstRule, RuleOverride, RuleSeverity } from "./index.js";
+import { parseWhenTypePredicate } from "./when-type.js";
 
 const SeverityEnum = z.enum(["error", "warning"]);
 const TierEnum = z.enum(["pattern", "structural", "type-aware"]);
@@ -50,6 +51,34 @@ function maxFloor(
   return SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
 }
 
+function normaliseWhenType(camel: string | undefined, snake: string | undefined): string | undefined {
+  return camel ?? snake;
+}
+
+function validateWhenType(
+  rule: { id: string; whenType?: string; when_type?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (rule.whenType !== undefined && rule.when_type !== undefined && rule.whenType !== rule.when_type) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Rule "${rule.id}" has conflicting whenType ("${rule.whenType}") and when_type ("${rule.when_type}").`,
+    });
+    return;
+  }
+  const predicate = normaliseWhenType(rule.whenType, rule.when_type);
+  if (predicate === undefined) return;
+  try {
+    parseWhenTypePredicate(predicate);
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Rule "${rule.id}" has an invalid whenType predicate: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+}
+
+
 export const RuleSchema = z
   .object({
     id: z.string().min(1),
@@ -70,9 +99,12 @@ export const RuleSchema = z
     fix: z.string().optional(),
     tier: TierEnum.optional(),
     provisional: z.boolean().optional(),
+    whenType: z.string().min(1).optional(),
+    when_type: z.string().min(1).optional(),
   })
   .superRefine((rule, ctx) => {
     validateFloorConflict(rule, ctx);
+    validateWhenType(rule, ctx);
     if (rule.pattern === undefined && rule.kind === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -93,11 +125,13 @@ export const RuleSchema = z
       });
     }
   })
-  .transform(({ severity_floor, severityFloor, ...rest }) => {
+  .transform(({ severity_floor, severityFloor, when_type, whenType, ...rest }) => {
     const floor = normaliseFloor(severityFloor, severity_floor);
+    const predicate = normaliseWhenType(whenType, when_type);
     return {
       ...rest,
       ...(floor !== undefined ? { severityFloor: floor } : {}),
+      ...(predicate !== undefined ? { whenType: predicate } : {}),
     };
   });
 
@@ -121,15 +155,20 @@ export const RuleOverrideSchema = z
     fix: z.string().optional(),
     tier: TierEnum.optional(),
     provisional: z.boolean().optional(),
+    whenType: z.string().min(1).optional(),
+    when_type: z.string().min(1).optional(),
   })
   .superRefine((rule, ctx) => {
     validateFloorConflict(rule, ctx);
+    validateWhenType(rule, ctx);
   })
-  .transform(({ severity_floor, severityFloor, ...rest }) => {
+  .transform(({ severity_floor, severityFloor, when_type, whenType, ...rest }) => {
     const floor = normaliseFloor(severityFloor, severity_floor);
+    const predicate = normaliseWhenType(whenType, when_type);
     return {
       ...rest,
       ...(floor !== undefined ? { severityFloor: floor } : {}),
+      ...(predicate !== undefined ? { whenType: predicate } : {}),
     };
   });
 
@@ -338,6 +377,7 @@ function mergeRuleOverride(
     ...(override.fix !== undefined ? { fix: override.fix } : {}),
     ...(override.tier !== undefined ? { tier: override.tier } : {}),
     ...(override.provisional !== undefined ? { provisional: override.provisional } : {}),
+    ...(override.whenType !== undefined ? { whenType: override.whenType } : {}),
   };
 
   return merged;

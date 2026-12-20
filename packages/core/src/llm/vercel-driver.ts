@@ -4,11 +4,45 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { LlmFatalError, MissingApiKeyError } from "../errors.js";
 import type { DriverOptions, LlmDriver, LlmRequest, LlmResult } from "./driver.js";
-import { MutationSchema } from "./schema.js";
+import { MutationSchema, RuleDraftSchema } from "./schema.js";
 import { UsageTracker } from "./usage.js";
 
 export const DEFAULT_TIMEOUT_MS = 120_000; // 120s
 export const BACKOFF_DELAYS_MS = [1_000, 4_000, 16_000];
+
+export interface RuleDraftRequest {
+  /** Snippet that must match. */
+  bad: string;
+  /** Snippet that must stay clean. */
+  good?: string;
+  language?: string;
+  timeoutMs?: number;
+}
+
+export interface RuleDraftResult {
+  pattern: string;
+  explanation: string;
+  error?: string;
+}
+
+export function buildRuleDraftPrompt(request: RuleDraftRequest): string {
+  const language = request.language ?? "typescript";
+  return [
+    "You draft one ast-grep lint pattern for PerfGym.",
+    `Language: ${language}.`,
+    'Return JSON: { "pattern": string, "explanation": string }.',
+    "The pattern must match the BAD example and must not match the GOOD example.",
+    "Use ast-grep metavariables for variable parts: $NAME for one node, $$$ARGS for many.",
+    "",
+    "BAD example:",
+    "```",
+    request.bad.trimEnd(),
+    "```",
+    ...(request.good !== undefined
+      ? ["", "GOOD example:", "```", request.good.trimEnd(), "```"]
+      : []),
+  ].join("\n");
+}
 
 export class VercelAiSdkDriver implements LlmDriver {
   public readonly name = "api";
@@ -99,6 +133,43 @@ export class VercelAiSdkDriver implements LlmDriver {
     const modelToUse = request.model ? this.initModel(undefined, request.model) : this.modelInstance!;
     const modelName = request.model || this.modelName;
     return this.executeWithRetry(request.prompt, timeout, 0, modelToUse, modelName);
+  }
+
+  /**
+   * Optional rule drafting (#138): one ast-grep pattern from pasted bad/good
+   * examples. Same provider/model/key plumbing as `complete`, different schema.
+   */
+  public async draftRulePattern(request: RuleDraftRequest): Promise<RuleDraftResult> {
+    const timeout = request.timeoutMs ?? this.timeoutMs;
+    const prompt = buildRuleDraftPrompt(request);
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(new Error("LLM_TIMEOUT")), timeout);
+    try {
+      const res = await generateObject({
+        model: this.modelInstance!,
+        schema: RuleDraftSchema,
+        prompt,
+        abortSignal: abortController.signal,
+      });
+      const promptTokens = (res.usage as any)?.promptTokens ?? (res.usage as any)?.inputTokens ?? 0;
+      const completionTokens =
+        (res.usage as any)?.completionTokens ?? (res.usage as any)?.outputTokens ?? 0;
+      this.usageTracker.record(this.providerName, this.modelName, {
+        promptTokens,
+        completionTokens,
+        totalTokens: res.usage?.totalTokens ?? promptTokens + completionTokens,
+      });
+      return { pattern: res.object.pattern.trim(), explanation: res.object.explanation };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        pattern: "",
+        explanation: "",
+        error: message === "LLM_TIMEOUT" ? `Request timed out after ${timeout}ms` : message,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async executeWithRetry(
