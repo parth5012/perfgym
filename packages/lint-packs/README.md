@@ -63,6 +63,7 @@ tracked in the manifest, never overwritten):
 |----------|-------------|---------|
 | `github-perfgym.yml` | `.github/workflows/perfgym.yml` | calls the reusable gate workflow |
 | `woodpecker-perfgym.yml` | `.woodpecker.yml` | runs the gate as a Woodpecker step |
+| `github-dependabot.yml` | `.github/dependabot.yml` | opens bump PRs for the npm + pip pins (see below) |
 
 The reusable workflow itself is `.github/workflows/perfgym-gate.yml`
 (`workflow_call`): consumers call it with `perfgym.toml` and a base ref instead
@@ -81,4 +82,75 @@ must not create. To produce the evidence:
    `workflow_call` inputs `base-ref` and `config`).
 3. Seed one violation on the branch, confirm the check goes red, then remove
    it and confirm green. Link both run URLs in the PR.
+
+## Pin bumps and rollback
+
+PerfGym pins live in two places, and they have two different owners:
+
+| Pin | Where | Bumped by |
+|-----|-------|-----------|
+| pack + gate versions | `.perfgym/manifest.toml` (`[packs]`) | `perfgym update` |
+| published package versions | `package.json` (npm), `requirements.txt` / `pyproject.toml` (pip) | Dependabot (`.github/dependabot.yml`) |
+
+`perfgym doctor` verifies both. The pack pins are compared with the pack
+sources this install ships. The dependency pins are compared with the local
+release-train versions (`perfgym`, `@perfgym/eslint-config`,
+`@perfgym/eslint-plugin-perfgym`, `perfgym-py`) and, only with
+`perfgym doctor --registry`, with the published npm/PyPI versions. The
+registry lookup is best-effort: offline, a timeout or an unpublished package
+is reported as unavailable, never as a problem.
+
+### The bump loop
+
+```bash
+# 1. Dependabot (or a human) bumps a pin and opens a PR.
+git checkout -b dependabot/npm_and_yarn/perfgym-eslint-config-0.2.0
+
+# 2. Reproduce the PR locally: edit the pin exactly as the PR does.
+#    npm: "^0.1.0" -> "^0.2.0" in package.json
+#    pip: "perfgym-py==0.1.0" -> "perfgym-py==0.2.0" in requirements.txt
+
+# 3. Check the pin and the packs together.
+perfgym doctor                 # offline: local release-train versions
+perfgym doctor --registry      # optional: also npm/PyPI (best-effort)
+
+# 4. If the perfgym CLI itself moved, reconcile the scaffolded pack files.
+perfgym update --yes
+perfgym doctor                 # must be 0 problems
+bash scripts/gate-ts.sh         # gate must stay green (gate-py.sh / gate.sh)
+```
+
+A pin is red when it is held back (`outdated-pin`: the newest known version
+is outside the range) or cannot be satisfied (`unknown-pin`: no known version
+matches). A pin newer than everything this install knows is reported as
+`ahead`, not as a problem, because only a registry can prove whether it
+exists.
+
+### Rollback
+
+Use this when a bump breaks the gate, doctor, or the build. Roll back the
+pin first, then the generated manifest, then re-verify.
+
+```bash
+# 1. Restore the previous pin (the pre-bump commit is the source of truth).
+git revert --no-edit <bump-commit>
+#    or, file by file, for the manifests your project has:
+git checkout <good-commit> -- package.json requirements.txt pyproject.toml
+
+# 2. Regenerate the manifest from the restored tree instead of editing it.
+perfgym update --yes
+git diff -- .perfgym/manifest.toml     # expected: back to the previous pins/checksums
+
+# 3. Re-run the same checks the bump PR had to pass.
+perfgym doctor                        # 0 problems
+bash scripts/gate-ts.sh                # green (gate-py.sh / gate.sh)
+```
+
+If `perfgym update --yes` reports a conflict, the local pack file was edited
+after scaffolding: merge the upstream copy from `.perfgym/conflicts/<path>`
+by hand, then re-run doctor and the gate. Never hand-edit
+`.perfgym/manifest.toml`; regenerate it with `perfgym update`.
+
+For a bad *published* release (not a pin): deprecate the npm version or yank
+the PyPI release, publish a patch, and bump the pin again. Never unpublish.
 

@@ -7,6 +7,10 @@
     {
       "source": "woodpecker-perfgym.yml",
       "destination": ".woodpecker.yml"
+    },
+    {
+      "source": "github-dependabot.yml",
+      "destination": ".github/dependabot.yml"
     }
   ]
 }
