@@ -1,10 +1,10 @@
+import path from "node:path";
+
 /**
  * Minimal POSIX-style glob matcher for rule allowlists.
  *
  * Supports `*` (one path segment), `**` (any number of segments, including
- * none) and `?` (one non-separator character). Patterns match against the
- * whole path or any suffix that starts at a segment boundary, so
- * `**\/config/**` matches `/app/src/config/env.ts`.
+ * none) and `?` (one non-separator character).
  */
 export function globToRegExp(glob: string): RegExp {
   let source = "";
@@ -30,17 +30,38 @@ export function globToRegExp(glob: string): RegExp {
       source += char;
     }
   }
-  return new RegExp(`(?:^|/)${source}$`);
+  return new RegExp(`^${source}$`);
 }
 
 export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
 }
 
-export function matchesAnyPath(filePath: string, patterns: readonly string[]): boolean {
+/**
+ * Resolves `filePath` against `root` and returns the POSIX path relative to
+ * the project root, or an empty string when the file lives outside it.
+ * Anchoring to the root keeps an ancestor directory named `config`, `env`,
+ * `api`, `client` or `transport` from disabling a rule project-wide.
+ */
+export function toProjectRelativePath(filePath: string, root?: string): string {
+  if (!root) {
+    return toPosixPath(filePath);
+  }
+  const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(root, filePath);
+  const relative = path.relative(root, absolute);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    return "";
+  }
+  return toPosixPath(relative);
+}
+
+export function matchesAnyPath(filePath: string, patterns: readonly string[], root?: string): boolean {
   if (!filePath || filePath === "<text>" || filePath === "<input>") {
     return false;
   }
-  const normalized = toPosixPath(filePath);
-  return patterns.some((pattern) => globToRegExp(pattern).test(normalized));
+  const relative = toProjectRelativePath(filePath, root);
+  if (!relative) {
+    return false;
+  }
+  return patterns.some((pattern) => globToRegExp(pattern).test(relative));
 }

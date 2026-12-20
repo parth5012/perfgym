@@ -22,6 +22,10 @@ on:
         description: "Publish the built ESLint packages to npm (provenance via OIDC)"
         type: boolean
         default: false
+      version:
+        description: "Release-train version (X.Y.Z); must match every package manifest"
+        type: string
+        required: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -165,6 +169,8 @@ jobs:
         run: pnpm build
 
       - name: Verify shared release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: node scripts/check-eslint-package-versions.mjs
 
       - name: Packaging smoke test (ESLint presets and plugin)
@@ -202,6 +208,11 @@ jobs:
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+
+      - name: Upgrade npm for trusted publishing
+        run: |
+          npm install -g "npm@^11.5.1"
+          npm --version
 
       - name: Download npm tarballs
         uses: actions/download-artifact@v4

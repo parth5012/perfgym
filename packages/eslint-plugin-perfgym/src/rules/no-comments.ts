@@ -2,12 +2,12 @@ import type { Rule } from "eslint";
 
 /**
  * Comment pragmas that are allowed by default because tooling depends on them.
- * Every entry is a regular expression tested against the trimmed comment text.
+ * Every entry is a regular expression tested against the trimmed comment text
+ * (the text after `//`, `/*` or `#!`).
  */
 export const DEFAULT_ALLOWED_COMMENT_PATTERNS: readonly string[] = [
   "^eslint-",
   "^@ts-",
-  "^ts-",
   "^@typescript-eslint/",
   "^prettier-ignore",
   "^(?:c8|istanbul|v8|node:coverage) ignore",
@@ -15,9 +15,8 @@ export const DEFAULT_ALLOWED_COMMENT_PATTERNS: readonly string[] = [
   "^@vitest-environment",
   "^@jest-environment",
   "^@jsx",
-  "^globals? ",
-  "^/// <reference",
-  "^!",
+  "^globals? (?:[A-Za-z_$][\\w$]*(?:\\s*,\\s*[A-Za-z_$][\\w$]*)*)$",
+  "^/ <reference",
 ];
 
 export type NoCommentsOptions = {
@@ -57,6 +56,10 @@ const rule: Rule.RuleModule = {
     return {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
+          const commentType: string = comment.type;
+          if (commentType === "Shebang") {
+            continue;
+          }
           const text = comment.value.trim();
           if (allowPatterns.some((pattern) => pattern.test(text))) {
             continue;

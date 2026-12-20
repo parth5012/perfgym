@@ -208,12 +208,17 @@ describe("dependency-cruiser base config", () => {
 
 describe("release metadata", () => {
   it("shares one version with the eslint plugin package", () => {
-    const configPkg = require("../package.json") as { version: string; exports: Record<string, unknown> };
+    const configPkg = require("../package.json") as {
+      version: string;
+      exports: Record<string, unknown>;
+      peerDependencies: Record<string, string>;
+    };
     const pluginPkg = require("@perfgym/eslint-plugin-perfgym/package.json") as { version: string };
     expect(configPkg.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(configPkg.version).toBe(pluginPkg.version);
     expect(Object.keys(configPkg.exports)).toEqual(
       expect.arrayContaining([".", "./base", "./expo", "./node", "./depcruise/base.json"]),
     );
+    expect(configPkg.peerDependencies.eslint).toBe(">=10");
   });
 });

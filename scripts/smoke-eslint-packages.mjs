@@ -95,7 +95,7 @@ try {
         dependencies: {
           "@perfgym/eslint-config": `file:../pack/${path.basename(configTarball)}`,
           "@perfgym/eslint-plugin-perfgym": `file:../pack/${path.basename(pluginTarball)}`,
-          eslint: "^10.17.0",
+          eslint: "10.0.0",
           typescript: "^5.6.0",
         },
       },
