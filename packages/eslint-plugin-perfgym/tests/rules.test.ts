@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { RuleTester } from "eslint";
+import path from "node:path";
+import { Linter, RuleTester } from "eslint";
 import { describe, expect, it } from "vitest";
 import tseslint from "typescript-eslint";
 import plugin, { PLUGIN_VERSION, configs, rules } from "../src/index.js";
@@ -19,19 +20,32 @@ const ruleTester = new RuleTester({
   },
 });
 
+const commentRuleTester = new RuleTester({
+  languageOptions: {
+    ecmaVersion: "latest",
+    sourceType: "module",
+  },
+});
+
 describe("no-comments", () => {
-  ruleTester.run("no-comments", rules["no-comments"], {
+  commentRuleTester.run("no-comments", rules["no-comments"], {
     valid: [
       "// eslint-disable-next-line no-console\nconsole.log(1);",
       "// @ts-expect-error intentional\nconst suppressed = 1;",
       "/* prettier-ignore */\nconst formatted = 1;",
       "// c8 ignore next\nconst covered = 1;",
+      "#!/usr/bin/env node\nconst shebang = 1;",
+      '/// <reference types="node" />\nconst referenced = 1;',
+      "/* global process */\nconst globalDirective = 1;",
       { code: "// keep this note\nconst kept = 1;", options: [{ allow: ["^keep this note$"] }] },
     ],
     invalid: [
       { code: "// plain comment\nconst a = 1;", errors: [{ messageId: "noComments" }] },
       { code: "/* block comment */\nconst b = 2;", errors: [{ messageId: "noComments" }] },
       { code: "// TODO: later\nconst c = 3;", errors: [{ messageId: "noComments" }] },
+      { code: "// ts-ignore\nconst d = 4;", errors: [{ messageId: "noComments" }] },
+      { code: "// global state is shared\nconst e = 5;", errors: [{ messageId: "noComments" }] },
+      { code: "//! bang comment\nconst f = 6;", errors: [{ messageId: "noComments" }] },
     ],
   });
 });
@@ -94,6 +108,45 @@ describe("raw-fetch", () => {
         errors: [{ messageId: "rawFetch" }],
       },
     ],
+  });
+});
+
+describe("path allowlists anchor to the project root", () => {
+  const projectRoot = path.resolve(process.cwd(), "fixtures", "project");
+  const nestedRoot = path.join(projectRoot, "config", "nested");
+
+  function lintAt(cwd: string, code: string, filename: string) {
+    const linter = new Linter({ cwd });
+    return linter.verify(
+      code,
+      {
+        files: ["**/*.ts"],
+        plugins: { perfgym: plugin },
+        rules: { "perfgym/env-read": "error", "perfgym/raw-fetch": "error" },
+        languageOptions: { parser: tseslint.parser },
+      },
+      { filename },
+    );
+  }
+
+  it("does not let an ancestor directory named config disable env-read", () => {
+    const messages = lintAt(
+      nestedRoot,
+      "const secret = process.env.SECRET;",
+      path.join(nestedRoot, "src", "app.ts"),
+    );
+    expect(messages.map((message) => message.ruleId)).toEqual(["perfgym/env-read"]);
+  });
+
+  it("does not let an ancestor directory named api disable raw-fetch", () => {
+    const apiRoot = path.join(projectRoot, "api", "service");
+    const messages = lintAt(apiRoot, "fetch('/items');", path.join(apiRoot, "src", "app.ts"));
+    expect(messages.map((message) => message.ruleId)).toEqual(["perfgym/raw-fetch"]);
+  });
+
+  it("still allows files inside the project's own boundary directories", () => {
+    expect(lintAt(projectRoot, "process.env.SECRET;", path.join(projectRoot, "src", "config", "env.ts"))).toEqual([]);
+    expect(lintAt(projectRoot, "fetch('/items');", path.join(projectRoot, "src", "api", "http.ts"))).toEqual([]);
   });
 });
 

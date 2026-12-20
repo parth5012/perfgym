@@ -60,7 +60,7 @@ const rule: Rule.RuleModule = {
         if (!isProcessEnv(node)) {
           return;
         }
-        if (matchesAnyPath(context.filename, allowPaths)) {
+        if (matchesAnyPath(context.filename, allowPaths, context.cwd)) {
           return;
         }
         context.report({ node, messageId: "envRead" });

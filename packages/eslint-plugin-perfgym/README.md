@@ -43,8 +43,9 @@ export default [
 ### Options
 
 - `no-comments`: `{ allow?: string[] }` - regular expressions tested against the
-  trimmed comment text. Defaults allow ESLint directives, `@ts-*` pragmas,
-  prettier/coverage ignores, `@perfgym` pragmas, reference directives and shebangs.
+  trimmed comment text (after `//`, `/* */` or `#!`). Defaults allow ESLint
+  directives, `@ts-*` pragmas, prettier/coverage ignores, `@perfgym` pragmas,
+  `global(s)` directives, reference directives and shebangs.
 - `env-read`: `{ allowPaths?: string[] }` - path globs. Default:
   `["**/config/**", "**/env/**"]`.
 - `raw-fetch`: `{ allowPaths?: string[] }` - path globs. Default:
