@@ -96,8 +96,19 @@ describe("perfgym update (#128)", () => {
       conflicts: string[];
       packChanges: Array<{ pack: string; from?: string; to?: string }>;
       summary: Record<string, number>;
-      files: Array<{ path: string; action: string; diff?: { added: number; removed: number } }>;
-      applied: { written: string[]; deleted: string[]; conflicts: string[]; manifestWritten: boolean } | null;
+      files: Array<{
+        path: string;
+        action: string;
+        conflictPath?: string;
+        diff?: { added: number; removed: number };
+      }>;
+      applied: {
+        written: string[];
+        deleted: string[];
+        conflicts: string[];
+        preservedConflicts: string[];
+        manifestWritten: boolean;
+      } | null;
     };
 
   // ---------------------------------------------------------------- classify
@@ -252,18 +263,52 @@ describe("perfgym update (#128)", () => {
     expect(doctor().exitCode).toBe(0);
   });
 
-  it("keeps a locally edited file when the pack deletes it (conflict)", () => {
+  it("keeps a locally edited file when the pack deletes it (conflict, no invented copy)", () => {
     const rel = "rules/ts-raw-fetch.yml";
-    fs.writeFileSync(abs(rel), "# local edit\n", "utf8");
+    fs.writeFileSync(abs(rel), "# local edit\nsecond line\n", "utf8");
     fs.rmSync(packAbs(`typescript/${rel}`));
+
+    const previewRes = update({ format: "markdown" });
+    const preview = json(update());
+    const planned = preview.files.find((file) => file.path === rel);
+
+    // The upstream side is a deletion: no upstream copy exists, so none is
+    // reported, and the diff shows what deleting would remove.
+    expect(previewRes.exitCode).toBe(1);
+    expect(planned?.action).toBe("conflict");
+    expect(planned?.conflictPath).toBeUndefined();
+    expect(planned?.diff?.removed).toBe(2);
+    expect(previewRes.text).toContain("deleted upstream; your edited copy was kept");
+    expect(previewRes.text).not.toContain(`.perfgym/conflicts/${rel}`);
 
     const res = update({ yes: true });
     const doc = json(res);
 
     expect(res.exitCode).toBe(1);
-    expect(doc.files.find((file) => file.path === rel)?.action).toBe("conflict");
-    expect(fs.readFileSync(abs(rel), "utf8")).toBe("# local edit\n");
+    expect(doc.applied?.conflicts).toContain(rel);
+    expect(fs.existsSync(path.join(projectDir, ".perfgym", "conflicts", rel))).toBe(false);
+    expect(fs.readFileSync(abs(rel), "utf8")).toBe("# local edit\nsecond line\n");
     expect(readManifest(projectDir).files[rel]).toBeTruthy();
+  });
+
+  it("never overwrites an existing conflict copy on a repeated --yes run", () => {
+    const rel = "rules/ts-single-owner.yml";
+    fs.writeFileSync(abs(rel), "# local tuning\n", "utf8");
+    editPackFile(`typescript/${rel}`, (contents) => `${contents}# upstream change\n`);
+
+    const first = json(update({ yes: true }));
+    expect(first.applied?.conflicts).toEqual([`.perfgym/conflicts/${rel}`]);
+
+    // The user starts merging in the conflict copy.
+    const copyPath = path.join(projectDir, ".perfgym", "conflicts", rel);
+    fs.writeFileSync(copyPath, "# partial merge work\n", "utf8");
+
+    const second = json(update({ yes: true }));
+
+    expect(second.applied?.preservedConflicts).toEqual([`.perfgym/conflicts/${rel}`]);
+    expect(second.applied?.conflicts).toEqual([]);
+    expect(fs.readFileSync(copyPath, "utf8")).toBe("# partial merge work\n");
+    expect(fs.readFileSync(abs(rel), "utf8")).toBe("# local tuning\n");
   });
 
   it("creates new pack files and pins them", () => {
