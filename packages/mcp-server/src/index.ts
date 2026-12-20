@@ -39,6 +39,7 @@ import {
 } from "../../cli/src/coordinator/index.js";
 import {
   formatRulesAddMarkdown,
+  formatRulesFixMarkdown,
   formatRulesListMarkdown,
   formatRulesOverrideMarkdown,
   formatRulesPromoteMarkdown,
@@ -326,6 +327,10 @@ export const PERFGYM_TOOLS: McpTool[] = [
           enum: ["pattern", "structural", "type-aware"],
           description: "Rule tier (default: pattern; structural/type-aware scaffold provisional)",
         },
+        whenType: {
+          type: "string",
+          description: 'Type-aware tier predicate: "returns <Type>" or "is <Type>"',
+        },
         inside: {
           type: "array",
           items: { type: "string" },
@@ -391,6 +396,31 @@ export const PERFGYM_TOOLS: McpTool[] = [
     },
   },
   {
+    name: "perfgym_rules_fix",
+    description:
+      "Applies a rule's fix template to target files (preview by default; pass apply:true to write after the safety checks pass).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Rule identifier with a metavariable fix template",
+        },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional files to rewrite (defaults to the configured target files)",
+        },
+        apply: {
+          type: "boolean",
+          description: "Write the rewrites when true (default: preview only)",
+        },
+        format: FORMAT_PROPERTY,
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "perfgym_rules_promote",
     description:
       "Turns a rule on for real: --to error enforces it in this project; --to pack graduates it into the built-in pack (requires a PerfGym checkout and yes:true to write).",
@@ -446,6 +476,10 @@ export const PERFGYM_TOOLS: McpTool[] = [
           type: "string",
           enum: ["pattern", "structural", "type-aware"],
           description: "New rule tier",
+        },
+        whenType: {
+          type: "string",
+          description: 'New type-aware predicate: "returns <Type>" or "is <Type>"',
         },
         pattern: { type: "string", description: "New ast-grep pattern" },
         kind: { type: "string", description: "New structural node kind" },
@@ -1028,6 +1062,7 @@ export class PerfGymMcpServer {
               : {}),
             ...(typeof args.language === "string" ? { language: args.language } : {}),
             ...(typeof args.tier === "string" ? { tier: args.tier as RuleTier } : {}),
+            ...(typeof args.whenType === "string" ? { whenType: args.whenType } : {}),
             ...(Array.isArray(args.inside) ? { inside: args.inside as string[] } : {}),
             ...(Array.isArray(args.has) ? { has: args.has as string[] } : {}),
             ...(Array.isArray(args.not) ? { not: args.not as string[] } : {}),
@@ -1069,6 +1104,23 @@ export class PerfGymMcpServer {
             text:
               formatter.format === "markdown"
                 ? formatRulesTrialMarkdown(outcome)
+                : JSON.stringify(outcome, null, 2),
+          };
+        });
+      }
+
+      case "perfgym_rules_fix": {
+        return this.withRulesCoordinator(formatter, async (coordinator) => {
+          const files = Array.isArray(args.files) ? (args.files as string[]) : undefined;
+          const outcome = coordinator.handleRulesFix({
+            id: typeof args.id === "string" ? args.id : "",
+            ...(files ? { files } : {}),
+            apply: args.apply === true,
+          });
+          return {
+            text:
+              formatter.format === "markdown"
+                ? formatRulesFixMarkdown(outcome)
                 : JSON.stringify(outcome, null, 2),
           };
         });
@@ -1117,6 +1169,7 @@ export class PerfGymMcpServer {
             ...(typeof args.fix === "string" ? { fix: args.fix } : {}),
             ...(typeof args.enabled === "boolean" ? { enabled: args.enabled } : {}),
             ...(typeof args.tier === "string" ? { tier: args.tier as RuleTier } : {}),
+            ...(typeof args.whenType === "string" ? { whenType: args.whenType } : {}),
             ...(typeof args.pattern === "string" ? { pattern: args.pattern } : {}),
             ...(typeof args.kind === "string" ? { kind: args.kind } : {}),
             ...(Array.isArray(args.inside) ? { inside: args.inside as string[] } : {}),

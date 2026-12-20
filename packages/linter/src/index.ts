@@ -37,6 +37,12 @@ export interface AstRule {
   fix?: string;
   tier?: RuleTier;
   provisional?: boolean;
+  /**
+   * Type-aware tier (#138): a predicate evaluated with the TypeScript checker
+   * during pre-promotion checks (trial / pack promotion). Grammar:
+   * `returns <Type>` or `is <Type>`.
+   */
+  whenType?: string;
 }
 
 export interface RuleOverride {
@@ -58,6 +64,8 @@ export interface RuleOverride {
   fix?: string;
   tier?: RuleTier;
   provisional?: boolean;
+  /** Type-aware tier (#138): `returns <Type>` or `is <Type>`. */
+  whenType?: string;
 }
 
 export { AstLinterEngine } from "./engine.js";
@@ -66,3 +74,5 @@ export type { ScanResult } from "./engine.js";
 export * from "./typecheck.js";
 export * from "./rules.js";
 export * from "./matcher.js";
+export * from "./when-type.js";
+export * from "./fix.js";

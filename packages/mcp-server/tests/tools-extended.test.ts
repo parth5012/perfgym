@@ -20,6 +20,7 @@ const TOOL_NAMES = [
   "perfgym_rules_add",
   "perfgym_rules_test",
   "perfgym_rules_trial",
+  "perfgym_rules_fix",
   "perfgym_rules_promote",
   "perfgym_rules_override",
   "perfgym_rules_remove",
@@ -140,7 +141,7 @@ metrics:
     for (const expected of TOOL_NAMES) {
       expect(names).toContain(expected);
     }
-    expect(tools.length).toBe(16);
+    expect(tools.length).toBe(17);
 
     for (const tool of tools) {
       for (const [prop, def] of Object.entries(tool.inputSchema.properties)) {

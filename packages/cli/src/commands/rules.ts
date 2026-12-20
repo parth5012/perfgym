@@ -4,18 +4,22 @@
  */
 
 import * as path from "node:path";
+import * as fs from "node:fs";
 import * as readline from "node:readline/promises";
 import { stdin as defaultInput, stdout as defaultOutput } from "node:process";
 import {
   ERR_RULE_VALIDATION,
   RuleValidationError,
+  createDriver,
   type OutputFormat,
 } from "../../../core/src/index.js";
+import { VercelAiSdkDriver } from "../../../core/src/llm/vercel-driver.js";
 import type { RuleSeverity, RuleTier } from "../../../linter/src/index.js";
 import { McpServerCoordinator } from "../coordinator/index.js";
 import {
   generalizeSnippet,
   handleRulesAdd,
+  handleRulesFix,
   handleRulesList,
   handleRulesOverride,
   handleRulesPromote,
@@ -23,8 +27,10 @@ import {
   handleRulesSearch,
   handleRulesShow,
   handleRulesTest,
+  resolveSnippetInput,
   type CorpusFixtureCheck,
   type RulesAddOutcome,
+  type RulesFixOutcome,
   type RulesListOutcome,
   type RulesOverrideOutcome,
   type RulesPromoteOutcome,
@@ -34,10 +40,62 @@ import {
   type RulesTestOutcome,
   type RulesTrialOutcome,
 } from "../coordinator/rules.js";
+import { CONFIG_FILE_NAME, loadConfig } from "../engine.js";
 import type { LifecycleCommandResult } from "./lifecycle.js";
 
 function resolveRoot(cwd?: string): string {
   return path.resolve(cwd ?? process.cwd());
+}
+
+interface DraftedPattern {
+  pattern: string;
+  explanation: string;
+}
+
+/**
+ * Optional `--generate` step (#138): draft one ast-grep pattern from pasted
+ * bad/good examples through the existing AI-SDK driver. Only runs when the flag
+ * is explicit; the deterministic add flow never touches an LLM.
+ */
+async function draftPatternForAdd(
+  cwd: string,
+  options: { bad: string; good?: string; language?: string; provider?: string; model?: string },
+): Promise<DraftedPattern> {
+  const configPath = path.join(cwd, CONFIG_FILE_NAME);
+  const llm = fs.existsSync(configPath) ? loadConfig(cwd).llm : undefined;
+  const driverName = llm?.driver ?? "api";
+  const driver = createDriver(driverName, {
+    provider: options.provider ?? llm?.provider ?? "openai",
+    ...(options.model ?? llm?.model ? { model: options.model ?? llm?.model } : {}),
+    ...(llm?.baseUrl ? { baseUrl: llm.baseUrl } : {}),
+    ...(llm?.timeoutMs ? { timeoutMs: llm.timeoutMs } : {}),
+    ...(llm?.pricing ? { pricing: llm.pricing } : {}),
+  });
+  if (!(driver instanceof VercelAiSdkDriver)) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "generate",
+      hint: "Set llm.driver to 'api' in .perfgym.yaml (the CLI driver cannot draft patterns).",
+      message: `--generate needs the api LLM driver, got "${driverName}".`,
+    });
+  }
+
+  const bad = resolveSnippetInput(cwd, options.bad);
+  const good = options.good !== undefined ? resolveSnippetInput(cwd, options.good) : undefined;
+  const result = await driver.draftRulePattern({
+    bad,
+    ...(good !== undefined ? { good } : {}),
+    ...(options.language !== undefined ? { language: options.language } : {}),
+  });
+  if (result.error !== undefined || result.pattern.length === 0) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "generate",
+      hint: "Check the LLM provider/model/API key, or pass --pattern by hand.",
+      message: `LLM pattern drafting failed: ${result.error ?? "empty pattern"}.`,
+    });
+  }
+  return { pattern: result.pattern, explanation: result.explanation };
 }
 
 function renderCorpusLines(checks: readonly CorpusFixtureCheck[]): string[] {
@@ -102,6 +160,7 @@ function describeMatcher(rule: {
   has?: string | string[];
   not?: string | string[];
   follows?: string | string[];
+  whenType?: string;
 }): string {
   const parts: string[] = [];
   if (rule.pattern !== undefined) parts.push(`pattern: ${rule.pattern}`);
@@ -110,6 +169,7 @@ function describeMatcher(rule: {
   if (rule.has !== undefined) parts.push(`has: ${[rule.has].flat().join("|")}`);
   if (rule.not !== undefined) parts.push(`not: ${[rule.not].flat().join("|")}`);
   if (rule.follows !== undefined) parts.push(`follows: ${[rule.follows].flat().join("|")}`);
+  if (rule.whenType !== undefined) parts.push(`whenType: ${rule.whenType}`);
   return parts.join(", ");
 }
 
@@ -171,7 +231,7 @@ export function formatRulesAddMarkdown(outcome: RulesAddOutcome): string {
   }
 
   lines.push(
-    `Added rule \`${outcome.rule.id}\` (${outcome.rule.tier ?? "pattern"}${outcome.rule.provisional ? ", provisional" : ""}) to \`${outcome.configPath}\`.`,
+    `Added rule \`${outcome.rule.id}\` (${outcome.rule.tier ?? "pattern"}${outcome.rule.provisional ? ", provisional" : ""}${outcome.rule.whenType ? `, whenType: ${outcome.rule.whenType}` : ""}) to \`${outcome.configPath}\`.`,
     "",
     "Test examples:",
     ...renderCorpusLines(outcome.corpusResults),
@@ -204,6 +264,18 @@ export function formatRulesTrialMarkdown(outcome: RulesTrialOutcome): string {
     `- **target files:** ${outcome.newViolations.length} new warning(s) in ${outcome.filesAffected.length} file(s)`,
     `- **without -> with:** ${outcome.withoutCount} -> ${outcome.withCount}`,
     `- **cost:** ${outcome.costMs}ms`,
+    ...(outcome.typeAware
+      ? [
+          `- **type-aware:** \`${outcome.typeAware.predicate}\` checked ${outcome.typeAware.checked} match(es), ${outcome.typeAware.matched} passed, cost ${outcome.typeAware.costMs}ms`,
+          ...outcome.typeAware.errors.map((error) => `  - ${error}`),
+        ]
+      : []),
+    ...(outcome.fixCheck
+      ? [
+          `- **autofix:** ${outcome.fixCheck.passed ? "safe" : "REJECTED"} on ${outcome.fixCheck.checked} fixture(s)`,
+          ...outcome.fixCheck.failures.map((failure) => `  - ${failure}`),
+        ]
+      : []),
     `- **saved:** \`${outcome.trialPath}\``,
     "",
     ...(outcome.newViolations.slice(0, 10).map((v) => `- \`${v.file}:${v.line}\`: ${v.message}`)),
@@ -340,12 +412,17 @@ export interface RulesAddCliOptions {
   action?: string;
   language?: string;
   tier?: string;
+  whenType?: string;
   inside?: string[];
   has?: string[];
   not?: string[];
   follows?: string[];
   dryRun?: boolean;
   yes?: boolean;
+  /** Draft the pattern with the configured AI-SDK driver instead of --pattern. */
+  generate?: boolean;
+  provider?: string;
+  model?: string;
   format: OutputFormat;
 }
 
@@ -537,7 +614,9 @@ export async function runRulesAddCommand(
 
   const missing: string[] = [];
   if (!options.id) missing.push("--id <id>");
-  if (!options.pattern && !options.kind) missing.push("--pattern <pattern> (or --kind <kind>)");
+  if (!options.pattern && !options.kind && options.generate !== true) {
+    missing.push("--pattern <pattern> (or --kind <kind>)");
+  }
   if (!options.message) missing.push("--message <message>");
   if (!options.bad) missing.push("--bad <snippetOrFile>");
   if (missing.length > 0) {
@@ -549,10 +628,32 @@ export async function runRulesAddCommand(
     });
   }
 
+  if (options.generate === true && (options.pattern !== undefined || options.kind !== undefined)) {
+    throw new RuleValidationError({
+      code: ERR_RULE_VALIDATION,
+      field: "generate",
+      hint: "Pass either --generate (draft the pattern) or --pattern/--kind (use it as given).",
+      message: "Cannot combine --generate with --pattern or --kind.",
+    });
+  }
+
+  let pattern = options.pattern;
+  let drafted: DraftedPattern | undefined;
+  if (options.generate === true) {
+    drafted = await draftPatternForAdd(cwd, {
+      bad: options.bad!,
+      ...(options.good !== undefined ? { good: options.good } : {}),
+      ...(options.language !== undefined ? { language: options.language } : {}),
+      ...(options.provider !== undefined ? { provider: options.provider } : {}),
+      ...(options.model !== undefined ? { model: options.model } : {}),
+    });
+    pattern = drafted.pattern;
+  }
+
   const outcome = handleRulesAdd({
     cwd,
     id: options.id!,
-    ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
+    ...(pattern !== undefined ? { pattern } : {}),
     ...(options.kind !== undefined ? { kind: options.kind } : {}),
     message: options.message!,
     bad: options.bad!,
@@ -567,6 +668,7 @@ export async function runRulesAddCommand(
       : {}),
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.tier !== undefined ? { tier: options.tier as RuleTier } : {}),
+    ...(options.whenType !== undefined ? { whenType: options.whenType } : {}),
     ...(options.inside !== undefined && options.inside.length > 0
       ? { inside: options.inside.length === 1 ? options.inside[0] : options.inside }
       : {}),
@@ -585,8 +687,11 @@ export async function runRulesAddCommand(
 
   const text =
     options.format === "json"
-      ? JSON.stringify(outcome, null, 2)
-      : formatRulesAddMarkdown(outcome);
+      ? JSON.stringify(drafted ? { ...outcome, generation: drafted } : outcome, null, 2)
+      : [
+          formatRulesAddMarkdown(outcome),
+          ...(drafted ? ["", `Drafted by the LLM: ${drafted.explanation || "(no explanation)"}`] : []),
+        ].join("\n");
 
   return {
     text,
@@ -667,6 +772,63 @@ export async function runRulesPromoteCommand(options: {
   };
 }
 
+export function formatRulesFixMarkdown(outcome: RulesFixOutcome): string {
+  const lines = [outcome.message, ""];
+  for (const file of outcome.files) {
+    switch (file.status) {
+      case "clean":
+        lines.push(`- \`${file.file}\`: clean (nothing to fix)`);
+        break;
+      case "rejected":
+        lines.push(`- \`${file.file}\`: REJECTED (${file.reason ?? "unsafe fix"})`);
+        break;
+      case "error":
+        lines.push(
+          `- \`${file.file}\`: ERROR ${file.reason ?? "write failed"}${file.rolledBack ? " (rolled back)" : ""}`,
+        );
+        break;
+      default:
+        lines.push(
+          `- \`${file.file}\`: ${outcome.dryRun ? "would fix" : "fixed"} ${file.applied} match(es)`,
+        );
+        if (file.diff) lines.push("```diff", file.diff.trimEnd(), "```");
+    }
+  }
+  lines.push(
+    "",
+    outcome.dryRun
+      ? `Apply with: perfgym rules fix ${outcome.id} --apply`
+      : `Undo: ${outcome.undoCommand}`,
+  );
+  return lines.join("\n");
+}
+
+export async function runRulesFixCommand(options: {
+  cwd?: string;
+  id: string;
+  files?: string[];
+  apply?: boolean;
+  format: OutputFormat;
+}): Promise<LifecycleCommandResult> {
+  const outcome = handleRulesFix({
+    cwd: resolveRoot(options.cwd),
+    id: options.id,
+    ...(options.files !== undefined && options.files.length > 0 ? { files: options.files } : {}),
+    apply: options.apply,
+  });
+  const hasProblems = outcome.files.some(
+    (file) => file.status === "rejected" || file.status === "error",
+  );
+  return {
+    text:
+      options.format === "json"
+        ? JSON.stringify(outcome, null, 2)
+        : formatRulesFixMarkdown(outcome),
+    exitCode: hasProblems ? 1 : 0,
+    failed: false,
+  };
+}
+
 export async function runRulesRemoveCommand(options: {
   cwd?: string;
   id: string;
@@ -701,6 +863,7 @@ export interface RulesOverrideCliOptions {
   fix?: string;
   enabled?: boolean;
   tier?: string;
+  whenType?: string;
   pattern?: string;
   kind?: string;
   inside?: string[];
@@ -741,6 +904,7 @@ export async function runRulesOverrideCommand(
     ...(options.fix !== undefined ? { fix: options.fix } : {}),
     ...(options.enabled !== undefined ? { enabled: options.enabled } : {}),
     ...(options.tier !== undefined ? { tier: options.tier as RuleTier } : {}),
+    ...(options.whenType !== undefined ? { whenType: options.whenType } : {}),
     ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
     ...(options.kind !== undefined ? { kind: options.kind } : {}),
     ...(inside !== undefined ? { inside } : {}),

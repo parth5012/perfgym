@@ -25,3 +25,14 @@ export const MutationSchema = z.object({
 });
 
 export type MutationPayload = z.infer<typeof MutationSchema>;
+
+/**
+ * Structured LLM response for `perfgym rules add --generate` (#138): one
+ * ast-grep pattern drafted from pasted bad/good examples.
+ */
+export const RuleDraftSchema = z.object({
+  pattern: z.string().min(1, "pattern must be a non-empty ast-grep pattern"),
+  explanation: z.string().default(""),
+});
+
+export type RuleDraftPayload = z.infer<typeof RuleDraftSchema>;

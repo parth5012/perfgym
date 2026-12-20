@@ -159,6 +159,7 @@ export interface PerfGymConfig {
     fix?: string;
     tier?: "pattern" | "structural" | "type-aware";
     provisional?: boolean;
+    whenType?: string;
   }>;
   metrics: Array<{
     name: string;
