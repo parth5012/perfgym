@@ -72,6 +72,20 @@ npx perfgym init --stack typescript --dry-run   # print the exact write plan, to
 
 Re-running is safe: identical files are skipped, and differing pack files are refused unless `--force` (an existing `.perfgym.yaml` is never clobbered without `--force`).
 
+The scaffold also writes thin CI callers (`.github/workflows/perfgym.yml`, `.woodpecker.yml`) that call the reusable PerfGym gate workflow; they are user-owned starter files, so adapt the triggers to your repo. See [`packages/lint-packs/README.md`](packages/lint-packs/README.md) for the full pack layout.
+
+### 1b. Upgrade a scaffolded project
+
+When a newer PerfGym ships new pack versions, update the project instead of hand-editing generated files:
+
+```bash
+perfgym update            # dry run: per-file diff, added/removed counts, pin changes
+perfgym update --yes      # apply (never overwrites a local edit)
+perfgym doctor            # verify pins, checksums and floors afterwards
+```
+
+The update is a hash-based three-way merge: upstream changes are applied, local edits are kept, and when both sides changed the local file is preserved with the upstream copy written to `.perfgym/conflicts/<path>` for a manual merge. There is no `--force` clobber. Deleted pack files are removed with their pins, and the manifest is rewritten atomically.
+
 This creates `.perfgym.yaml`:
 
 ```yaml

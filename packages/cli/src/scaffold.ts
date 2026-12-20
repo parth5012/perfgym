@@ -287,6 +287,61 @@ const gateFiles = (packsRoot: string, stack: InitStack, perfgymVersion: string):
 };
 
 /**
+ * Optional CI caller templates (ticket #128): the pack ships a reusable
+ * PerfGym workflow and thin callers for GitHub Actions and Woodpecker.
+ *
+ * The source -> destination mapping is DATA (`templates/ci/manifest.json`),
+ * never a hardcoded path list: dropping a new caller template into the pack
+ * directory + a mapping entry is enough, no code or doc edit. They are
+ * user-owned starter files (untracked, skipped when present) because a
+ * consumer is expected to adapt CI triggers to its own repo.
+ */
+export interface CiTemplateMapping {
+  /** File name under `packages/lint-packs/templates/ci/`. */
+  source: string;
+  /** Project-relative destination, POSIX separators. */
+  destination: string;
+}
+
+const CI_TEMPLATES_DIR = path.join("templates", "ci");
+
+const isSafeRelativeDestination = (rel: string): boolean =>
+  rel.length > 0 &&
+  !path.isAbsolute(rel) &&
+  !/^[a-zA-Z]:/.test(rel) &&
+  rel.split(/[\\/]/).every((part) => part !== "" && part !== "." && part !== "..");
+
+/** Read the data-driven CI template mapping; absent manifest => no templates. */
+export function readCiTemplateMappings(packsRoot: string): CiTemplateMapping[] {
+  const manifestFile = path.join(packsRoot, CI_TEMPLATES_DIR, "manifest.json");
+  if (!fs.existsSync(manifestFile)) return [];
+  const raw = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { templates?: unknown };
+  if (!Array.isArray(raw.templates)) {
+    throw new Error(`Invalid ${manifestFile}: expected a "templates" array.`);
+  }
+  return raw.templates.map((entry: unknown, index: number) => {
+    const candidate = entry as { source?: unknown; destination?: unknown };
+    if (typeof candidate.source !== "string" || typeof candidate.destination !== "string") {
+      throw new Error(`Invalid ${manifestFile}: templates[${index}] needs string 'source' and 'destination'.`);
+    }
+    if (!isSafeRelativeDestination(candidate.destination)) {
+      throw new Error(`Invalid ${manifestFile}: templates[${index}].destination must stay inside the project.`);
+    }
+    return { source: candidate.source, destination: candidate.destination };
+  });
+}
+
+const ciTemplateFiles = (packsRoot: string, perfgymVersion: string): ScaffoldFile[] =>
+  readCiTemplateMappings(packsRoot).map((mapping) => ({
+    path: mapping.destination,
+    contents: readText(path.join(packsRoot, CI_TEMPLATES_DIR, mapping.source)),
+    pack: GATE_PACK_ID,
+    packVersion: perfgymVersion,
+    tracked: false,
+    onExisting: "skip",
+  }));
+
+/**
  * Minimal clean starter files so the generated gate has something to scan
  * right after init (ruff/ast-grep exit non-zero on a missing path). They are
  * user-owned: never tracked in the manifest and never clobbered unless
@@ -326,6 +381,7 @@ export function collectScaffoldFiles(
     packVersion: perfgymVersion,
   });
   files.push(...gateFiles(packsRoot, stack, perfgymVersion));
+  files.push(...ciTemplateFiles(packsRoot, perfgymVersion));
   files.push(...starterFiles(stack, perfgymVersion));
   return files;
 }

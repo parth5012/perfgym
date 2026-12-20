@@ -23,3 +23,4 @@ Parameterised gate engine (`perfgym_gate.py`) replacing repo-specific scripts wi
 - `shims/gate.sh`, `shims/gate-ts.sh`, `shims/gate-py.sh` — Thin POSIX wrapper shims.
 - `.pre-commit-config.yaml.tmpl` — Local pre-commit hook template.
 - `ci-gate.yml.tmpl` — GitHub Actions workflow template.
+- `../ci/` — data-driven CI caller templates (`manifest.json` mapping): a GitHub caller for the reusable `.github/workflows/perfgym-gate.yml` workflow and a Woodpecker pipeline; scaffolded by `perfgym init`, kept as user-owned files.

@@ -81,6 +81,8 @@ export interface DoctorCommandOptions {
   /** Project root to inspect (defaults to the process working directory). */
   cwd?: string;
   format: OutputFormat;
+  /** Pack template root to compare against (defaults to the installed packs). */
+  packsRoot?: string;
 }
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -117,7 +119,10 @@ const manifestConfigError = (reason: "missing" | "invalid", message: string): Co
  * Throws `ConfigError` (exit 2) when there is nothing usable to compare:
  * no manifest, an unsupported manifest version, or an unknown stack.
  */
-export function inspectProject(cwd: string = process.cwd()): DoctorReport {
+export function inspectProject(
+  cwd: string = process.cwd(),
+  packsRoot: string = resolveLintPacksRoot(),
+): DoctorReport {
   const root = path.resolve(cwd);
   const manifestFile = path.join(root, MANIFEST_PATH);
   if (!fs.existsSync(manifestFile)) {
@@ -153,7 +158,7 @@ export function inspectProject(cwd: string = process.cwd()): DoctorReport {
   }
 
   const perfgymVersion = readPerfgymVersion();
-  const expectedFiles = collectScaffoldFiles(stack, resolveLintPacksRoot(), perfgymVersion);
+  const expectedFiles = collectScaffoldFiles(stack, packsRoot, perfgymVersion);
   // `collectScaffoldFiles` also returns user-owned starter output (tracked:
   // false): init writes it, but it is deliberately absent from the manifest
   // and meant to be edited, so it must never count as drift.
@@ -375,7 +380,7 @@ export function doctorJson(report: DoctorReport): string {
  * stdout); only an unusable project throws `ConfigError` (exit 2).
  */
 export function runDoctorCommand(options: DoctorCommandOptions): LifecycleCommandResult {
-  const report = inspectProject(options.cwd);
+  const report = inspectProject(options.cwd, options.packsRoot);
   return {
     text: options.format === "json" ? doctorJson(report) : renderDoctorMarkdown(report),
     exitCode: report.ok ? 0 : 1,

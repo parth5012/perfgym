@@ -1,0 +1,15 @@
+# Woodpecker CI caller template for the PerfGym gate (#128).
+# Scaffolded as a user-owned starter file; adapt the image and branch as needed.
+
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+
+steps:
+  perfgym-gate:
+    image: python:3.11
+    commands:
+      - git fetch --no-tags --depth=50 origin main
+      - pip install --quiet ruff ast-grep-cli
+      - python3 perfgym_gate.py --config perfgym.toml --base-ref origin/main
