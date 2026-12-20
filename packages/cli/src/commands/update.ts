@@ -26,7 +26,11 @@
  * source, so a local edit can never be mistaken for an upstream change.
  * When both sides changed the command never guesses: it keeps the local file
  * untouched and writes the upstream copy to `.perfgym/conflicts/<path>` for a
- * manual merge. There is deliberately no `--force` clobber.
+ * manual merge (an existing conflict copy is never overwritten - it may hold
+ * partial merge work). If upstream deleted the file, the local edit is kept
+ * and there is no upstream copy to write; the report says so instead of
+ * naming a file that does not exist. There is deliberately no `--force`
+ * clobber.
  *
  * All comparisons and hashes are LF-normalised (`hashExistingFile`), so a
  * `core.autocrlf=true` checkout verifies clean. The manifest is rewritten
@@ -110,7 +114,10 @@ export interface UpdatePlan {
 export interface UpdateApplyResult {
   written: string[];
   deleted: string[];
+  /** Conflict artifacts: upstream copies written now, plus conflict paths with no copy. */
   conflicts: string[];
+  /** Conflict copies that already existed and were left untouched. */
+  preservedConflicts: string[];
   manifestWritten: boolean;
 }
 
@@ -381,7 +388,11 @@ export function planUpdate(options: UpdateOptions = {}): UpdatePlan {
     let diff: LineDiff | undefined;
     if (sourceFile !== undefined && (action === "update" || action === "create" || action === "conflict")) {
       diff = diffLines(localText, sourceFile.contents, { path: rel });
-    } else if (action === "delete") {
+    } else if (action === "delete" || action === "conflict") {
+      // Upstream deleted the file. The manifest stores the base hash, not the
+      // base text, so a true local-vs-base diff is impossible; the only
+      // upstream side available is the deletion itself. This diff therefore
+      // shows exactly what deleting would remove from the local copy.
       diff = diffLines(localText, "", { path: rel });
     }
 
@@ -473,6 +484,7 @@ export function applyUpdatePlan(plan: UpdatePlan): UpdateApplyResult {
   const written: string[] = [];
   const deleted: string[] = [];
   const conflicts: string[] = [];
+  const preservedConflicts: string[] = [];
 
   for (const file of plan.files) {
     const target = path.join(plan.root, file.path);
@@ -485,9 +497,18 @@ export function applyUpdatePlan(plan: UpdatePlan): UpdateApplyResult {
       if (file.conflictPath !== undefined && file.contents !== undefined) {
         const conflictTarget = path.join(plan.root, file.conflictPath);
         fs.mkdirSync(path.dirname(conflictTarget), { recursive: true });
-        fs.writeFileSync(conflictTarget, file.contents, "utf8");
-        conflicts.push(file.conflictPath);
+        try {
+          // "wx": an existing copy is never clobbered - it may already hold
+          // the user's partial merge of a previous conflict.
+          fs.writeFileSync(conflictTarget, file.contents, { encoding: "utf8", flag: "wx" });
+          conflicts.push(file.conflictPath);
+        } catch (error: unknown) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          preservedConflicts.push(file.conflictPath);
+        }
       } else {
+        // No upstream copy exists (upstream deleted the file): report the
+        // conflict itself, never a copy path that was not written.
         conflicts.push(file.path);
       }
     } else if (file.action === "delete") {
@@ -501,7 +522,7 @@ export function applyUpdatePlan(plan: UpdatePlan): UpdateApplyResult {
     atomicWriteFile(path.join(plan.root, plan.manifestPath), plan.manifestContents);
     manifestWritten = true;
   }
-  return { written, deleted, conflicts, manifestWritten };
+  return { written, deleted, conflicts, preservedConflicts, manifestWritten };
 }
 
 // ============================================================================
@@ -577,11 +598,18 @@ export function renderUpdateMarkdown(plan: UpdatePlan, applied?: UpdateApplyResu
   }
 
   if (plan.conflicts.length > 0) {
-    lines.push(
-      "",
-      `⚠️ ${plan.conflicts.length} conflict(s): the local file was kept untouched and the upstream copy was written to \`${CONFLICTS_DIR}/<path>\` (not applied yet).`,
-      ...plan.conflicts.map((rel) => `- \`${rel}\` → \`${path.posix.join(CONFLICTS_DIR, rel)}\``),
-    );
+    lines.push("", `⚠️ ${plan.conflicts.length} conflict(s): the local file was kept untouched.`);
+    for (const file of plan.files.filter((candidate) => candidate.action === "conflict")) {
+      if (file.conflictPath === undefined) {
+        lines.push(
+          `- \`${file.path}\` → deleted upstream; your edited copy was kept (no upstream copy exists)`,
+        );
+      } else if (applied === undefined) {
+        lines.push(`- \`${file.path}\` → upstream copy would go to \`${file.conflictPath}\` (not applied yet)`);
+      } else {
+        lines.push(`- \`${file.path}\` → local file kept; upstream copy at \`${file.conflictPath}\``);
+      }
+    }
   }
 
   lines.push(
@@ -590,7 +618,11 @@ export function renderUpdateMarkdown(plan: UpdatePlan, applied?: UpdateApplyResu
       ? plan.conflicts.length > 0
         ? "Dry run: nothing written. Resolve the conflicts (or discard the local edits), then re-run with `--yes`."
         : "Dry run: nothing written. Re-run with `--yes` to apply."
-      : `Applied: ${applied.written.length} file(s) written, ${applied.deleted.length} deleted, ${applied.conflicts.length} conflict copy(ies)${applied.manifestWritten ? ", manifest updated" : ", manifest unchanged"}.`,
+      : `Applied: ${applied.written.length} file(s) written, ${applied.deleted.length} deleted, ${applied.conflicts.length} conflict(s)${
+          applied.preservedConflicts.length === 0
+            ? ""
+            : ` (${applied.preservedConflicts.length} existing conflict copy(ies) kept)`
+        }${applied.manifestWritten ? ", manifest updated" : ", manifest unchanged"}.`,
   );
   return lines.join("\n");
 }
