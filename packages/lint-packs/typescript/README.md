@@ -45,3 +45,10 @@ ast-grep scan -c sgconfig.yml src
 npx eslint src
 npx dependency-cruiser src --config .dependency-cruiser.cjs
 ```
+
+## Published ESLint packages
+
+The ESLint flat-config template and the dependency-cruiser base are also published as npm packages (shared release train, `@perfgym` scope):
+
+- `@perfgym/eslint-config` - flat presets `base`, `node`, `expo`, plus `@perfgym/eslint-config/depcruise/base.json`
+- `@perfgym/eslint-plugin-perfgym` - native ESLint rules translated from this pack (`empty-catch`, `single-owner`, `env-read`, `raw-fetch`) and the `no-comments` style rule

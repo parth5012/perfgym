@@ -1,3 +1,7 @@
+packages:
+  - packages/eslint-config
+  - packages/eslint-plugin-perfgym
+
 allowBuilds:
   '@ast-grep/cli': true
   esbuild: true

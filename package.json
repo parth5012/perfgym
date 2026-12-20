@@ -41,15 +41,18 @@
     "perfgym-mcp": "./bin/perfgym-mcp.js"
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json",
+    "build": "vite build && tsc -p tsconfig.build.json && pnpm build:eslint-packages",
+    "build:eslint-packages": "pnpm --filter @perfgym/eslint-plugin-perfgym --filter @perfgym/eslint-config run build",
     "prepack": "npm run build",
     "dev": "vite",
     "test": "vitest run",
     "smoke:pack": "node scripts/smoke-pack.mjs",
+    "smoke:eslint-packages": "node scripts/smoke-eslint-packages.mjs",
     "demo:pipeline": "tsx scripts/demo-pipeline-gradient.ts",
     "demo:sandbox": "node demo/server.mjs",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm typecheck:eslint-packages",
+    "typecheck:eslint-packages": "pnpm --filter @perfgym/eslint-plugin-perfgym --filter @perfgym/eslint-config run typecheck",
     "gym": "tsx scripts/gym-runner.ts",
     "gym:promote": "tsx scripts/gym-runner.ts --promote"
   },

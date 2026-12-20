@@ -50,6 +50,8 @@
   ],
   "exclude": [
     "packages/lint-packs/**",
+    "packages/eslint-config/**",
+    "packages/eslint-plugin-perfgym/**",
     "dist",
     "node_modules",
     "tests/gym/corpus/**"

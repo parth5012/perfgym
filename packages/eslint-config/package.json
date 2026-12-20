@@ -1,0 +1,70 @@
+{
+  "name": "@perfgym/eslint-config",
+  "version": "0.1.0",
+  "description": "PerfGym ESLint flat-config presets (base, expo, node) plus the dependency-cruiser base config.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./base": {
+      "types": "./dist/base.d.ts",
+      "import": "./dist/base.js"
+    },
+    "./expo": {
+      "types": "./dist/expo.d.ts",
+      "import": "./dist/expo.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./depcruise/base.json": "./depcruise/base.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "depcruise",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "eslint",
+    "eslintconfig",
+    "perfgym",
+    "lint",
+    "typescript",
+    "dependency-cruiser"
+  ],
+  "author": "Parth (github.com/parth5012)",
+  "license": "MIT",
+  "homepage": "https://github.com/parth5012/perfgym",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parth5012/perfgym.git",
+    "directory": "packages/eslint-config"
+  },
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "@perfgym/eslint-plugin-perfgym": "workspace:^",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.75.0"
+  },
+  "peerDependencies": {
+    "eslint": ">=9"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

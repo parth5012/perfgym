@@ -14,6 +14,8 @@
   "exclude": [
     "packages/**/*.test.ts",
     "packages/**/tests/**",
-    "packages/lint-packs/**"
+    "packages/lint-packs/**",
+    "packages/eslint-config/**",
+    "packages/eslint-plugin-perfgym/**"
   ]
 }
