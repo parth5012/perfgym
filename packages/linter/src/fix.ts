@@ -11,7 +11,7 @@
  */
 
 import type { SgNode } from "@ast-grep/napi";
-import { parseAndMatchSpec, type AstMatcherSpec, type MatcherLanguage } from "./matcher.js";
+import { parseAndMatchSpec, parseSource, type AstMatcherSpec, type MatcherLanguage } from "./matcher.js";
 
 export interface FixRuleSpec extends AstMatcherSpec {
   fix: string;
@@ -31,10 +31,61 @@ export interface FixSafetyOutcome {
   readonly firstApply: FixOutcome;
   readonly reLintMatches: number;
   readonly secondApply: FixOutcome;
-  readonly reason?: "error" | "still-matches" | "not-idempotent";
+  readonly reason?: "error" | "invalid-output" | "still-matches" | "not-idempotent";
+  /** Human-readable parse problem when `reason` is `invalid-output`. */
+  readonly detail?: string;
 }
 
 const METAVAR_RE = /\$\$\$([A-Za-z_][A-Za-z0-9_]*)|\$([A-Za-z_][A-Za-z0-9_]*)/g;
+
+interface TemplateRef {
+  readonly name: string;
+  readonly multi: boolean;
+}
+
+/** Every metavariable a fix template references, with its arity. */
+function templateRefs(template: string): TemplateRef[] {
+  const refs = new Map<string, TemplateRef>();
+  for (const match of template.matchAll(METAVAR_RE)) {
+    const multi = match[1] !== undefined;
+    const name = (multi ? match[1] : match[2])!;
+    refs.set(`${multi ? "multi" : "single"}:${name}`, { name, multi });
+  }
+  return [...refs.values()];
+}
+
+/**
+ * A template is only usable against a match that captures every metavariable
+ * it references. `$A` needs a single capture, `$$$ARGS` a multi capture;
+ * otherwise the expansion would leave the literal `$A` in the rewritten code.
+ */
+function uncapturedRefs(refs: readonly TemplateRef[], node: SgNode): string[] {
+  return refs
+    .filter((ref) =>
+      ref.multi ? node.getMultipleMatches(ref.name).length === 0 : node.getMatch(ref.name) === null,
+    )
+    .map((ref) => `${ref.multi ? "$$$" : "$"}${ref.name}`);
+}
+
+/** First syntax problem in a parsed tree: an ERROR node or a missing token. */
+function findParseProblem(node: SgNode): string | null {
+  const range = node.range();
+  if (node.kind() === "ERROR") {
+    return `unexpected syntax near ${JSON.stringify(node.text().slice(0, 40))}`;
+  }
+  if (
+    range.start.index === range.end.index &&
+    node.text().length === 0 &&
+    node.parent() !== null
+  ) {
+    return `missing \`${node.kind()}\` at line ${range.start.line + 1}`;
+  }
+  for (const child of node.children()) {
+    const problem = findParseProblem(child);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
 
 /**
  * A `fix` is a rewrite template only when it references a metavariable
@@ -81,6 +132,7 @@ export function applyFixes(
     return { output: source, applied: 0, skippedOverlaps: 0 };
   }
 
+  const refs = templateRefs(spec.fix);
   const ordered = [...result.matches].sort(
     (a, b) => a.node.range().start.index - b.node.range().start.index,
   );
@@ -88,6 +140,15 @@ export function applyFixes(
   let lastEnd = -1;
   let skippedOverlaps = 0;
   for (const match of ordered) {
+    const missing = uncapturedRefs(refs, match.node);
+    if (missing.length > 0) {
+      return {
+        output: source,
+        applied: 0,
+        skippedOverlaps: 0,
+        error: `fix template references uncaptured metavariable(s): ${missing.join(", ")}`,
+      };
+    }
     const range = match.node.range();
     if (range.start.index < lastEnd) {
       skippedOverlaps += 1;
@@ -103,8 +164,9 @@ export function applyFixes(
 }
 
 /**
- * The safety loop: one apply must remove every match ("re-lint clean") and a
- * second apply must be a byte-identical no-op (idempotence).
+ * The safety loop: one apply must produce parseable code, remove every match
+ * ("re-lint clean") and a second apply must be a byte-identical no-op
+ * (idempotence).
  */
 export function checkFixSafety(
   spec: FixRuleSpec,
@@ -119,6 +181,17 @@ export function checkFixSafety(
       reLintMatches: 0,
       secondApply: { output: source, applied: 0, skippedOverlaps: 0 },
       reason: "error",
+    };
+  }
+  const parseProblem = findParseProblem(parseSource(firstApply.output, language).root());
+  if (parseProblem !== null) {
+    return {
+      passed: false,
+      firstApply,
+      reLintMatches: 0,
+      secondApply: { output: source, applied: 0, skippedOverlaps: 0 },
+      reason: "invalid-output",
+      detail: parseProblem,
     };
   }
   const reLint = parseAndMatchSpec(spec, firstApply.output, language);

@@ -1494,18 +1494,20 @@ function runTrialFixCheck(cwd: string, rule: AstRule): RulesTrialFixCheck | null
     const language = matcherLanguageForFixture(fixture.name, rule.language);
     const safety = checkFixSafety(rule as AstRule & { fix: string }, content, language);
     if (!safety.passed) {
-      failures.push(`${fixture.name}: ${describeFixSafety(safety.reason, safety.reLintMatches)}`);
+      failures.push(`${fixture.name}: ${describeFixSafety(safety)}`);
     }
   }
   return { checked: fixtures.length, passed: failures.length === 0, failures };
 }
 
-function describeFixSafety(reason: FixSafetyOutcome["reason"], reLintMatches: number): string {
-  switch (reason) {
+function describeFixSafety(safety: FixSafetyOutcome): string {
+  switch (safety.reason) {
     case "error":
-      return "fix template could not be applied";
+      return `fix template could not be applied${safety.firstApply.error ? ` (${safety.firstApply.error})` : ""}`;
+    case "invalid-output":
+      return `rewritten output does not parse${safety.detail ? ` (${safety.detail})` : ""}`;
     case "still-matches":
-      return `re-lint still flags ${reLintMatches === -1 ? "the rule (scan error)" : `${reLintMatches} match(es)`}`;
+      return `re-lint still flags ${safety.reLintMatches === -1 ? "the rule (scan error)" : `${safety.reLintMatches} match(es)`}`;
     case "not-idempotent":
       return "second apply is not a no-op (fix is not idempotent)";
     default:
@@ -2135,6 +2137,7 @@ export function handleRulesFix(options: RulesFixOptions): RulesFixOutcome {
   const results: RulesFixFileOutcome[] = [];
   for (const file of files) {
     const abs = path.resolve(cwd, file);
+    assertWithinProjectRoot(cwd, abs, file);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
       results.push({ file, status: "error", applied: 0, reason: "file not found" });
       continue;
@@ -2148,7 +2151,7 @@ export function handleRulesFix(options: RulesFixOptions): RulesFixOutcome {
         file,
         status: "rejected",
         applied: safety.firstApply.applied,
-        reason: describeFixSafety(safety.reason, safety.reLintMatches),
+        reason: describeFixSafety(safety),
       });
       continue;
     }
@@ -2194,7 +2197,9 @@ export function handleRulesFix(options: RulesFixOptions): RulesFixOutcome {
   const rejectedFiles = results
     .filter((r) => r.status === "rejected" || r.status === "error")
     .map((r) => r.file);
-  const totalApplied = results.reduce((sum, r) => sum + r.applied, 0);
+  const totalApplied = results
+    .filter((r) => r.status === "fixed")
+    .reduce((sum, r) => sum + r.applied, 0);
   const dryRun = options.apply !== true;
 
   const message = dryRun

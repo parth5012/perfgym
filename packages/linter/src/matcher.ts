@@ -150,14 +150,18 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
   return { rule };
 }
 
+/** Parse `sourceCode` with the ast-grep language that maps from `language`. */
+export function parseSource(sourceCode: string, language: MatcherLanguage): SgRoot {
+  return parse(toLang(language) as never, sourceCode);
+}
+
 function matchAll(
   matcher: string | { rule: Record<string, unknown> },
   sourceCode: string,
   language: MatcherLanguage,
 ): ParseAndMatchResult {
   try {
-    const lang = toLang(language);
-    const root: SgRoot = parse(lang as never, sourceCode);
+    const root: SgRoot = parseSource(sourceCode, language);
     const nodes = root.root().findAll(matcher as never);
     const matches: AstMatch[] = nodes.map((node) => {
       const range = node.range();
