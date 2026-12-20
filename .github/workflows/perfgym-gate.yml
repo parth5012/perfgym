@@ -1,0 +1,65 @@
+name: PerfGym Gate (reusable)
+
+# Reusable PerfGym gate workflow (ticket #128).
+#
+# Consumers call it from their own workflow instead of re-inventing the wiring:
+#
+#   jobs:
+#     perfgym:
+#       uses: parth5012/perfgym/.github/workflows/perfgym-gate.yml@main
+#       with:
+#         base-ref: origin/main
+#
+# The gate itself is the project-local `perfgym_gate.py` + `perfgym.toml`
+# scaffolded by `perfgym init --stack ...`, so a consumer upgrades it with
+# `perfgym update` instead of editing this workflow.
+
+on:
+  workflow_call:
+    inputs:
+      base-ref:
+        description: Git ref the gate compares floors and changed lines against
+        required: false
+        type: string
+        default: origin/main
+      config:
+        description: Path to perfgym.toml
+        required: false
+        type: string
+        default: perfgym.toml
+      python-version:
+        description: Python version used to run the gate
+        required: false
+        type: string
+        default: "3.11"
+      install-tools:
+        description: Install ruff and ast-grep before running the gate
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install gate tools
+        if: ${{ inputs.install-tools }}
+        run: pip install --quiet ruff ast-grep-cli
+
+      - name: Run PerfGym gate
+        run: |
+          python3 perfgym_gate.py --config "${{ inputs.config }}" --base-ref "${{ inputs.base-ref }}"

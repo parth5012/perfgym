@@ -39,6 +39,7 @@ import { runComponentCommand } from "./commands/component.js";
 import { runWatchCommand } from "./commands/watch.js";
 import { runCiCommand } from "./commands/ci.js";
 import { runDoctorCommand } from "./commands/doctor.js";
+import { runUpdateCommand } from "./commands/update.js";
 import {
   runStatusCommand,
   runRollbackCommand,
@@ -1141,6 +1142,37 @@ program
     }
 
     await runLifecycle(formatter, options, (format) => Promise.resolve(runDoctorCommand({ format })));
+  });
+
+// ============================================================================
+// `perfgym update` (ticket #128) — apply the shipped pack versions
+// ============================================================================
+
+program
+  .command("update")
+  .description("Update a scaffolded project to the pack versions this perfgym ships (preview by default)")
+  .option("--dry-run", "Preview the update without writing (the default)", false)
+  .option("-y, --yes", "Apply the update (never overwrites a local edit)", false)
+  .option(...OUTPUT_OPTIONS[0])
+  .option(...OUTPUT_OPTIONS[1])
+  .action(async (options: { dryRun?: boolean; yes?: boolean } & OutputOptions) => {
+    let formatter: OutputFormatter;
+    try {
+      formatter = resolveFormatter(options);
+    } catch (error: unknown) {
+      fail(resolveFormatter({}), options, error);
+      return;
+    }
+
+    await runLifecycle(formatter, options, (format) =>
+      Promise.resolve(
+        runUpdateCommand({
+          format,
+          yes: options.yes === true,
+          dryRun: options.dryRun === true,
+        }),
+      ),
+    );
   });
 
 export { program };

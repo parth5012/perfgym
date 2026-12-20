@@ -1,0 +1,12 @@
+{
+  "templates": [
+    {
+      "source": "github-perfgym.yml",
+      "destination": ".github/workflows/perfgym.yml"
+    },
+    {
+      "source": "woodpecker-perfgym.yml",
+      "destination": ".woodpecker.yml"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+name: PerfGym Gate
+
+# Caller template for the reusable workflow shipped by perfgym (#128).
+# Scaffolded as a user-owned starter file; adapt triggers and the ref as needed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  perfgym-gate:
+    uses: parth5012/perfgym/.github/workflows/perfgym-gate.yml@main
+    with:
+      base-ref: origin/main
+      config: perfgym.toml
