@@ -555,6 +555,10 @@ const countActions = (files: readonly UpdateFilePlan[]): Record<UpdateAction, nu
   return counts;
 };
 
+/** Pack pins that advance or are newly added (removals are not re-pins). */
+const countPackPinAdvances = (packChanges: readonly UpdatePackChange[]): number =>
+  packChanges.filter((change) => change.to !== undefined).length;
+
 export interface UpdateCommandOptions extends UpdateOptions {
   format: OutputFormat;
   /** Apply the plan. Without it (or with `dryRun`) the command only previews. */
@@ -564,6 +568,7 @@ export interface UpdateCommandOptions extends UpdateOptions {
 
 export function renderUpdateMarkdown(plan: UpdatePlan, applied?: UpdateApplyResult): string {
   const counts = countActions(plan.files);
+  const rePinCount = counts.pin + countPackPinAdvances(plan.packChanges);
   const changed = plan.files.filter((file) => file.action !== "unchanged");
   const lines = [
     applied === undefined ? "### 🔄 PerfGym Update (dry run)" : "### 🔄 PerfGym Update",
@@ -580,7 +585,7 @@ export function renderUpdateMarkdown(plan: UpdatePlan, applied?: UpdateApplyResu
             )
             .join(", ")
     }`,
-    `- **Plan:** ${counts.update} update, ${counts.create} create, ${counts.pin} re-pin, ${counts.delete} delete, ${counts["drop-pin"]} drop pin, ${counts["keep-local"]} kept local, ${counts.conflict} conflict, ${counts.unchanged} unchanged`,
+    `- **Plan:** ${counts.update} update, ${counts.create} create, ${rePinCount} re-pin, ${counts.delete} delete, ${counts["drop-pin"]} drop pin, ${counts["keep-local"]} kept local, ${counts.conflict} conflict, ${counts.unchanged} unchanged`,
   ];
 
   if (changed.length > 0) {
@@ -629,6 +634,7 @@ export function renderUpdateMarkdown(plan: UpdatePlan, applied?: UpdateApplyResu
 
 export function updateJson(plan: UpdatePlan, applied?: UpdateApplyResult): string {
   const counts = countActions(plan.files);
+  const packPins = countPackPinAdvances(plan.packChanges);
   return JSON.stringify(
     {
       ok: plan.conflicts.length === 0,
@@ -639,7 +645,7 @@ export function updateJson(plan: UpdatePlan, applied?: UpdateApplyResult): strin
       fromPerfgymVersion: plan.fromPerfgymVersion ?? null,
       toPerfgymVersion: plan.toPerfgymVersion,
       packChanges: plan.packChanges,
-      summary: { ...counts, conflicts: plan.conflicts.length },
+      summary: { ...counts, packPins, conflicts: plan.conflicts.length },
       manifestChanged: plan.manifestChanged,
       conflicts: plan.conflicts,
       // Full upstream contents stay out of the machine document: the diff is

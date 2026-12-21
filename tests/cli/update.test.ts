@@ -19,7 +19,9 @@ import {
   classifyUpdate,
   diffLines,
   planUpdate,
+  renderUpdateMarkdown,
   runUpdateCommand,
+  updateJson,
 } from "../../packages/cli/src/commands/update.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
@@ -78,13 +80,16 @@ describe("perfgym update (#128)", () => {
     fs.writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
   };
 
-  const update = (options: { yes?: boolean; format?: "markdown" | "json"; dryRun?: boolean } = {}) =>
+  const update = (
+    options: { yes?: boolean; format?: "markdown" | "json"; dryRun?: boolean; perfgymVersion?: string } = {},
+  ) =>
     runUpdateCommand({
       cwd: projectDir,
       packsRoot: packsDir,
       format: options.format ?? "json",
       ...(options.yes === undefined ? {} : { yes: options.yes }),
       ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+      ...(options.perfgymVersion === undefined ? {} : { perfgymVersion: options.perfgymVersion }),
     });
 
   const doctor = () => runDoctorCommand({ cwd: projectDir, packsRoot: packsDir, format: "json" });
@@ -168,8 +173,45 @@ describe("perfgym update (#128)", () => {
     expect(res.exitCode).toBe(0);
     expect(doc.ok).toBe(true);
     expect(doc.summary.unchanged).toBeGreaterThan(0);
+    expect(doc.summary.pin).toBe(0);
+    expect(doc.summary.packPins).toBe(0);
     expect(doc.files.every((file) => file.action === "unchanged")).toBe(true);
+    expect(update({ format: "markdown" }).text).toContain("0 re-pin");
     expect(manifestText(projectDir)).toBe(before);
+  });
+
+  it("counts advancing pack pins in the plan summary for a pin-only bump", () => {
+    bumpPackVersion("typescript", "9.9.9");
+
+    const previewJson = update({ perfgymVersion: "9.9.9" });
+    const doc = json(previewJson);
+    expect(previewJson.exitCode).toBe(0);
+    expect(doc.files.every((file) => file.action === "unchanged")).toBe(true);
+    expect(doc.packChanges).toHaveLength(2);
+    expect(doc.summary.pin).toBe(0);
+    expect(doc.summary.packPins).toBe(2);
+
+    const previewMd = update({ format: "markdown", perfgymVersion: "9.9.9" });
+    expect(previewMd.exitCode).toBe(0);
+    expect(previewMd.text).toContain("2 re-pin");
+    expect(previewMd.text).not.toContain("0 re-pin");
+
+    expect(update({ yes: true, perfgymVersion: "9.9.9" }).exitCode).toBe(0);
+    const afterDoc = json(update({ perfgymVersion: "9.9.9" }));
+    expect(afterDoc.packChanges).toEqual([]);
+    expect(afterDoc.summary.pin).toBe(0);
+    expect(afterDoc.summary.packPins).toBe(0);
+    expect(update({ format: "markdown", perfgymVersion: "9.9.9" }).text).toContain("0 re-pin");
+  });
+
+  it("does not count removed pack pins as re-pins", () => {
+    const plan = {
+      ...planUpdate({ cwd: projectDir, packsRoot: packsDir }),
+      packChanges: [{ pack: "perfgym:typescript-lint", from: "0.1.0" }],
+    };
+
+    expect(renderUpdateMarkdown(plan)).toContain("0 re-pin");
+    expect(json({ text: updateJson(plan) }).summary.packPins).toBe(0);
   });
 
   it("applies an upstream pack change and advances pins/checksums atomically", () => {
