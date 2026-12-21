@@ -394,4 +394,92 @@ describe("Generic gate engine & templates (#121)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("reports an actionable PATH error when ast-grep is missing and preserves exit 2 for other missing executables (#164)", () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-gate-missing-bin-"));
+    try {
+      cpSync(gateScript, path.join(tmpDir, "perfgym_gate.py"));
+      writeFileSync(path.join(tmpDir, "sgconfig.yml"), "ruleDirs:\n  - rules\n", "utf8");
+      writeFileSync(
+        path.join(tmpDir, "perfgym.toml"),
+        [
+          "[[steps]]",
+          'name = "ts-ast"',
+          'kind = "ast-grep"',
+          'config = "sgconfig.yml"',
+          'paths = ["."]',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      // Omit any PATH directory holding an ast-grep binary (even after module-load injection)
+      const filteredPath = (process.env.PATH ?? "")
+        .split(path.delimiter)
+        .filter((dir) => {
+          if (!dir) return false;
+          return !["ast-grep", "ast-grep.exe", "ast-grep.cmd"].some((bin) =>
+            existsSync(path.join(dir, bin)),
+          );
+        })
+        .join(path.delimiter);
+      const envNoAstGrep: NodeJS.ProcessEnv = {};
+      for (const [key, value] of Object.entries(process.env)) {
+        if (key.toUpperCase() !== "PATH") envNoAstGrep[key] = value;
+      }
+      envNoAstGrep.PATH = filteredPath;
+
+      // Text output
+      const textRun = spawnSync(pythonBin, [path.join(tmpDir, "perfgym_gate.py"), "--root", tmpDir], {
+        env: envNoAstGrep,
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      expect(textRun.status).toBe(2);
+      expect(textRun.stderr).toContain("ast-grep");
+      expect(textRun.stderr).toContain("@ast-grep/cli");
+      expect(textRun.stderr).toContain("ast-grep.exe");
+      expect(textRun.stderr).toContain("PATH");
+      expect(textRun.stderr).toContain("pnpm .bin");
+      expect(textRun.stderr).not.toContain("WinError");
+
+      // JSON output
+      const jsonRun = spawnSync(
+        pythonBin,
+        [path.join(tmpDir, "perfgym_gate.py"), "--root", tmpDir, "--format", "json"],
+        { env: envNoAstGrep, encoding: "utf8", timeout: 15000 },
+      );
+      expect(jsonRun.status).toBe(2);
+      const payload = JSON.parse(jsonRun.stdout) as { passed: boolean; exit_code: number; error: string };
+      expect(payload.passed).toBe(false);
+      expect(payload.exit_code).toBe(2);
+      expect(payload.error).toContain("@ast-grep/cli");
+      expect(payload.error).toContain("ast-grep.exe");
+      expect(payload.error).toContain("PATH");
+      expect(payload.error).not.toContain("WinError");
+
+      // Non-ast-grep missing executable keeps exit 2 and clear message
+      writeFileSync(
+        path.join(tmpDir, "missing-cmd.toml"),
+        [
+          "[[steps]]",
+          'name = "missing-bin"',
+          'kind = "command"',
+          'command = "definitely-not-a-real-perfgym-binary --version"',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const otherRun = spawnSync(
+        pythonBin,
+        [path.join(tmpDir, "perfgym_gate.py"), "--root", tmpDir, "--config", "missing-cmd.toml"],
+        { env: envNoAstGrep, encoding: "utf8", timeout: 15000 },
+      );
+      expect(otherRun.status).toBe(2);
+      expect(otherRun.stderr).toContain("Failed to execute 'definitely-not-a-real-perfgym-binary'");
+      expect(otherRun.stderr).not.toContain("@ast-grep/cli");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

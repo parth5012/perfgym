@@ -56,6 +56,13 @@ def _run_argv(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
     except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and argv[0] == "ast-grep":
+            msg = (
+                "ast-grep was not found on PATH. Install @ast-grep/cli as a devDependency "
+                "and put the directory holding ast-grep.exe on PATH "
+                "(pnpm .bin shims are shell scripts that Python subprocess cannot execute on Windows)."
+            )
+            raise GateConfigError(msg) from exc
         msg = f"Failed to execute {argv[0]!r}: {exc}"
         raise GateConfigError(msg) from exc
 
