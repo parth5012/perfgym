@@ -327,4 +327,71 @@ describe("Generic gate engine & templates (#121)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("emits ASCII headline and safe UTF-8 output under cp1252 and streams without reconfigure (#163)", () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-gate-utf8-"));
+    try {
+      cpSync(gateScript, path.join(tmpDir, "perfgym_gate.py"));
+      const noopStep = [
+        "[[steps]]",
+        'name = "noop"',
+        'kind = "command"',
+        `command = "${pythonBin.replaceAll("\\", "\\\\")} -c 'print(1)'"`,
+        "",
+      ].join("\n");
+      writeFileSync(path.join(tmpDir, "perfgym.toml"), noopStep, "utf8");
+
+      // 1. Default text output under PYTHONIOENCODING=cp1252 must be clean ASCII in the headline
+      const cp1252Run = spawnSync(pythonBin, [path.join(tmpDir, "perfgym_gate.py"), "--root", tmpDir], {
+        env: { ...process.env, PYTHONIOENCODING: "cp1252" },
+        encoding: "buffer",
+        timeout: 15000,
+      });
+      expect(cp1252Run.status, cp1252Run.stderr.toString("utf8")).toBe(0);
+      const utf8Out = cp1252Run.stdout.toString("utf8");
+      const latin1Out = cp1252Run.stdout.toString("latin1");
+      const headline = utf8Out.split(/\r?\n/)[0];
+      expect(headline).toBe("PerfGym Gate (PASSED) - perfgym.toml");
+      expect(latin1Out.split(/\r?\n/)[0]).toBe("PerfGym Gate (PASSED) - perfgym.toml");
+      expect(utf8Out).not.toContain("\u2014");
+      expect(utf8Out).not.toContain("\ufffd");
+
+      // 2. Non-cp1252 character in config path must not raise UnicodeEncodeError under cp1252
+      const unicodeCfg = "perfgym-\u03c0.toml";
+      writeFileSync(path.join(tmpDir, unicodeCfg), noopStep, "utf8");
+      const unicodeRun = spawnSync(
+        pythonBin,
+        [path.join(tmpDir, "perfgym_gate.py"), "--root", tmpDir, "--config", unicodeCfg],
+        {
+          env: { ...process.env, PYTHONIOENCODING: "cp1252" },
+          encoding: "utf8",
+          timeout: 15000,
+        },
+      );
+      expect(unicodeRun.status, unicodeRun.stderr).toBe(0);
+      expect(unicodeRun.stdout).toContain("PerfGym Gate (PASSED) - perfgym-\u03c0.toml");
+
+      // 3. Streams without .reconfigure() (e.g. io.StringIO) must not crash
+      const stringIoCheck = spawnSync(
+        pythonBin,
+        [
+          "-c",
+          [
+            "import contextlib, io, sys",
+            `sys.path.insert(0, ${JSON.stringify(tmpDir)})`,
+            "import perfgym_gate",
+            "out, err = io.StringIO(), io.StringIO()",
+            "with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):",
+            `    code = perfgym_gate.main(["--root", ${JSON.stringify(tmpDir)}])`,
+            "assert code == 0, (code, err.getvalue())",
+            'assert out.getvalue().splitlines()[0] == "PerfGym Gate (PASSED) - perfgym.toml", out.getvalue()',
+          ].join("\n"),
+        ],
+        { encoding: "utf8", timeout: 15000 },
+      );
+      expect(stringIoCheck.status, stringIoCheck.stderr).toBe(0);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

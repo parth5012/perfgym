@@ -513,8 +513,16 @@ def run_gate(
     )
 
 
+def _configure_stdio_utf8() -> None:
+    """Force UTF-8 output on stdout/stderr when streams support reconfigure()."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def _format_text(report: GateReport) -> str:
-    lines = [f"PerfGym Gate ({'PASSED' if report.passed else 'FAILED'}) — {report.config_path}"]
+    lines = [f"PerfGym Gate ({'PASSED' if report.passed else 'FAILED'}) - {report.config_path}"]
     for err in report.floor_errors:
         lines.append(f"  [FLOOR FAIL] {err}")
     for s in report.steps:
@@ -524,6 +532,7 @@ def _format_text(report: GateReport) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio_utf8()
     parser = argparse.ArgumentParser(description="PerfGym generic perfgym.toml gate engine")
     parser.add_argument("--config", default="perfgym.toml", help="Path to perfgym.toml relative to project root")
     parser.add_argument("--root", default=".", help="Project root directory")
