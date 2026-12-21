@@ -514,6 +514,68 @@ describe("perfgym update (#128)", () => {
 
   // ------------------------------------------------------------- CI templates
 
+  it("drops a legacy perfgym.toml manifest pin without deleting or conflicting with the file", () => {
+    const gatePath = abs("perfgym.toml");
+    const baseDigest = `sha256:${sha256(fs.readFileSync(gatePath))}`;
+    // Simulate a pre-#167 manifest with an unmodified perfgym.toml.
+    fs.writeFileSync(
+      abs(MANIFEST_PATH),
+      `${manifestText(projectDir).trimEnd()}\n"perfgym.toml" = "${baseDigest}"\n`,
+      "utf8",
+    );
+
+    const preview = json(update());
+    expect(preview.ok).toBe(true);
+    expect(preview.conflicts).toEqual([]);
+    expect(preview.files.find((file) => file.path === "perfgym.toml")?.action).toBe("drop-pin");
+
+    const appliedRes = update({ yes: true });
+    const appliedDoc = json(appliedRes);
+    expect(appliedRes.exitCode).toBe(0);
+    expect(appliedDoc.applied?.deleted).toEqual([]);
+    expect(fs.existsSync(gatePath)).toBe(true);
+    expect(readManifest(projectDir).files["perfgym.toml"]).toBeUndefined();
+    expect(doctor().exitCode).toBe(0);
+
+    // Repeat with a customised perfgym.toml and a legacy pin.
+    const customStep = '\n[[steps]]\nname = "custom-eslint"\nkind = "eslint"\nconfig = "eslint.config.mjs"\npaths = ["src"]\n';
+    fs.appendFileSync(gatePath, customStep, "utf8");
+    fs.writeFileSync(
+      abs(MANIFEST_PATH),
+      `${manifestText(projectDir).trimEnd()}\n"perfgym.toml" = "${baseDigest}"\n`,
+      "utf8",
+    );
+
+    const customRes = update({ yes: true });
+    const customDoc = json(customRes);
+    expect(customRes.exitCode).toBe(0);
+    expect(customDoc.conflicts).toEqual([]);
+    expect(customDoc.files.find((file) => file.path === "perfgym.toml")?.action).toBe("drop-pin");
+    expect(fs.readFileSync(gatePath, "utf8")).toContain("custom-eslint");
+    expect(readManifest(projectDir).files["perfgym.toml"]).toBeUndefined();
+    expect(doctor().exitCode).toBe(0);
+  });
+
+  it("leaves a customised perfgym.toml untouched and untracked on update", () => {
+    const gatePath = abs("perfgym.toml");
+    fs.appendFileSync(
+      gatePath,
+      '\n[[steps]]\nname = "custom-eslint"\nkind = "eslint"\nconfig = "eslint.config.mjs"\npaths = ["src"]\n',
+      "utf8",
+    );
+    const before = manifestText(projectDir);
+
+    const res = update({ yes: true });
+    const doc = json(res);
+
+    expect(res.exitCode).toBe(0);
+    expect(doc.ok).toBe(true);
+    expect(doc.files.find((file) => file.path === "perfgym.toml")).toBeUndefined();
+    expect(fs.readFileSync(gatePath, "utf8")).toContain("custom-eslint");
+    expect(manifestText(projectDir)).toBe(before);
+    expect(doctor().exitCode).toBe(0);
+  });
+
   it("scaffolds the CI caller templates as user-owned starter files", () => {
     expect(fs.existsSync(abs(".github/workflows/perfgym.yml"))).toBe(true);
     expect(fs.existsSync(abs(".woodpecker.yml"))).toBe(true);

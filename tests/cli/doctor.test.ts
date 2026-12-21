@@ -219,8 +219,6 @@ describe("perfgym doctor (#125)", () => {
   it("reports a lowered floor with the committed and current values", () => {
     scaffold();
     editFile("perfgym.toml", (contents) => contents.replace("min_lint_score = 100", "min_lint_score = 90"));
-    // Even with the manifest re-pinned to the lowered file, the floor check fires.
-    pinCurrentFile("perfgym.toml");
 
     const res = run();
 
@@ -228,9 +226,57 @@ describe("perfgym doctor (#125)", () => {
     expect(res.text).toContain("**lowered floor** `floors.min_lint_score`");
     expect(res.text).toContain("lowered from 100 to 90");
     expect(res.text).toContain("Fix: restore `min_lint_score = 100` in `perfgym.toml`");
-    // The floor line replaces the generic perfgym.toml drift line.
     expect(res.text).not.toContain("**modified file** `perfgym.toml`");
     expect(res.text.match(/❌/g)).toHaveLength(1);
+  });
+
+  it("allows customising perfgym.toml without drift, including on legacy manifests", () => {
+    scaffold();
+    const originalDigest = `sha256:${sha256(fs.readFileSync(abs("perfgym.toml")))}`;
+    editFile(
+      "perfgym.toml",
+      (contents) =>
+        `${contents}\n[[steps]]\nname = "ts-eslint"\nkind = "eslint"\nconfig = "eslint.config.mjs"\npaths = ["src"]\n`,
+    );
+
+    const fresh = run();
+    expect(fresh.exitCode).toBe(0);
+    expect(fresh.text).toContain("**Problems:** 0");
+
+    // Simulate a manifest written before #167 that still records perfgym.toml.
+    writeManifest(`${readManifest().trimEnd()}\n"perfgym.toml" = "${originalDigest}"\n`);
+    const legacy = run();
+    expect(legacy.exitCode).toBe(0);
+    expect(legacy.text).toContain("**Problems:** 0");
+
+    // Lowering a floor on that legacy manifest reports only lowered-floor.
+    editFile("perfgym.toml", (contents) => contents.replace("min_lint_score = 100", "min_lint_score = 90"));
+    const lowered = JSON.parse(run("json").text) as {
+      ok: boolean;
+      problems: Array<{ kind: string; subject: string }>;
+    };
+    expect(lowered.ok).toBe(false);
+    expect(lowered.problems).toEqual([
+      expect.objectContaining({ kind: "lowered-floor", subject: "floors.min_lint_score" }),
+    ]);
+  });
+
+  it("reports a missing perfgym.toml once even if tracked in a legacy manifest", () => {
+    scaffold();
+    const originalDigest = `sha256:${sha256(fs.readFileSync(abs("perfgym.toml")))}`;
+    writeManifest(`${readManifest().trimEnd()}\n"perfgym.toml" = "${originalDigest}"\n`);
+    fs.rmSync(abs("perfgym.toml"));
+
+    const res = run();
+    expect(res.exitCode).toBe(1);
+    const json = JSON.parse(run("json").text) as {
+      ok: boolean;
+      problems: Array<{ kind: string; subject: string }>;
+    };
+    expect(json.ok).toBe(false);
+    expect(json.problems).toEqual([
+      expect.objectContaining({ kind: "missing-file", subject: "perfgym.toml" }),
+    ]);
   });
 
   it("reports a removed floor as lowered", () => {
