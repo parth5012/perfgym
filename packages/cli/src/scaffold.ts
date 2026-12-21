@@ -34,6 +34,9 @@ export const GATE_PACK_ID = "perfgym:gate";
 /** The generic gate engine; `perfgym doctor` treats it as its own drift kind. */
 export const GATE_ENGINE_PATH = "perfgym_gate.py";
 
+/** The user-owned gate config; doctor checks its floors, never its checksum. */
+export const GATE_CONFIG_PATH = "perfgym.toml";
+
 /**
  * Detect the stack to scaffold from the project's own manifests:
  * `package.json` -> TypeScript, `pyproject.toml`/`requirements.txt` -> Python,
@@ -375,10 +378,12 @@ export function collectScaffoldFiles(
   if (stack === "typescript" || stack === "fullstack") files.push(...typescriptPackFiles(packsRoot));
   if (stack === "python" || stack === "fullstack") files.push(...pythonPackFiles(packsRoot));
   files.push({
-    path: "perfgym.toml",
+    path: GATE_CONFIG_PATH,
     contents: generateGateToml(stack),
     pack: GATE_PACK_ID,
     packVersion: perfgymVersion,
+    tracked: false,
+    onExisting: "skip",
   });
   files.push(...gateFiles(packsRoot, stack, perfgymVersion));
   files.push(...ciTemplateFiles(packsRoot, perfgymVersion));

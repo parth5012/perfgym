@@ -10,6 +10,7 @@ import {
   parseManifestToml,
   verifyManifestChecksums,
   EXAMPLE_DIR_BY_STACK,
+  GATE_CONFIG_PATH,
   INIT_STACKS,
   MANIFEST_PATH,
   type InitStack,
@@ -158,9 +159,12 @@ describe("init --stack scaffolding (#123)", () => {
     const exampleDir = path.join(repoRoot, EXAMPLE_DIR_BY_STACK[stack]);
     const tracked = (res.files ?? []).filter((file) => file.tracked);
     expect(tracked.length).toBeGreaterThan(0);
+    const parityFiles = (res.files ?? []).filter(
+      (file) => file.tracked || file.path === GATE_CONFIG_PATH,
+    );
 
-    // Every scaffolded file exists in the reference example and is diff-clean.
-    for (const file of tracked) {
+    // Every scaffolded pack/gate file exists in the reference example and is diff-clean.
+    for (const file of parityFiles) {
       const exampleFile = path.join(exampleDir, file.path);
       expect(fs.existsSync(exampleFile), `${stack} example is missing ${file.path}`).toBe(true);
       expect(readNormalized(path.join(testDir, file.path)), `${stack}: ${file.path} drifted`).toBe(
@@ -169,7 +173,7 @@ describe("init --stack scaffolding (#123)", () => {
     }
 
     // The example's only extra files are its demo sources and README.
-    const extras = walkFiles(exampleDir).filter((rel) => !tracked.some((file) => file.path === rel));
+    const extras = walkFiles(exampleDir).filter((rel) => !parityFiles.some((file) => file.path === rel));
     for (const rel of extras) {
       expect(expectedExampleExtras(stack, rel), `${stack} example has unexpected extra ${rel}`).toBe(true);
     }
@@ -202,8 +206,9 @@ describe("init --stack scaffolding (#123)", () => {
       expect(expected).toBe(`sha256:${sha256(fs.readFileSync(path.join(testDir, rel)))}`);
     }
 
-    // `.perfgym.yaml` is user-owned config and is deliberately not tracked.
+    // `.perfgym.yaml` and `perfgym.toml` are user-owned config and are deliberately not tracked.
     expect(manifest.files[".perfgym.yaml"]).toBeUndefined();
+    expect(manifest.files[GATE_CONFIG_PATH]).toBeUndefined();
   });
 
   it("is idempotent: a second run writes nothing", () => {
@@ -252,6 +257,21 @@ describe("init --stack scaffolding (#123)", () => {
     const forced = runInit({ cwd: testDir, stack: "typescript", force: true });
     expect(forced.success).toBe(true);
     expect(fs.readFileSync(configPath, "utf8")).not.toContain("# user edit");
+  });
+
+  it("never clobbers an existing perfgym.toml unless --force", () => {
+    touch("package.json", "{}");
+    expect(runInit({ cwd: testDir, stack: "typescript" }).success).toBe(true);
+    const gateConfigPath = path.join(testDir, GATE_CONFIG_PATH);
+    fs.appendFileSync(gateConfigPath, '\n[[steps]]\nname = "custom-eslint"\n', "utf8");
+
+    const kept = runInit({ cwd: testDir, stack: "typescript" });
+    expect(kept.success).toBe(true);
+    expect(fs.readFileSync(gateConfigPath, "utf8")).toContain("custom-eslint");
+
+    const forced = runInit({ cwd: testDir, stack: "typescript", force: true });
+    expect(forced.success).toBe(true);
+    expect(fs.readFileSync(gateConfigPath, "utf8")).not.toContain("custom-eslint");
   });
 
   it("keeps the legacy init behaviour when no stack is requested", () => {

@@ -42,6 +42,7 @@ import * as path from "node:path";
 import { ConfigError, ERR_CONFIG, type OutputFormat } from "../../../core/src/index.js";
 import type { LifecycleCommandResult } from "./lifecycle.js";
 import {
+  GATE_CONFIG_PATH,
   GATE_PACK_ID,
   MANIFEST_PATH,
   collectScaffoldFiles,
@@ -381,6 +382,19 @@ export function planUpdate(options: UpdateOptions = {}): UpdatePlan {
     const sourceFile = sourceByPath.get(rel);
     const base = manifest.files[rel] ?? null;
     const local = fs.existsSync(target) ? `sha256:${hashExistingFile(target)}` : null;
+    if (rel === GATE_CONFIG_PATH && sourceFile === undefined) {
+      // Older manifests checksum-tracked `perfgym.toml`. Drop the stale pin
+      // without deleting or conflicting with the user-owned gate config.
+      files.push({
+        path: rel,
+        pack: GATE_PACK_ID,
+        action: "drop-pin",
+        base,
+        local,
+        source: null,
+      });
+      continue;
+    }
     const source = sourceFile === undefined ? null : `sha256:${sha256(sourceFile.contents)}`;
     const action = classifyUpdate(base, local, source);
 

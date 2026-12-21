@@ -36,6 +36,7 @@ import {
   type RegistryVersions,
 } from "./pins.js";
 import {
+  GATE_CONFIG_PATH,
   GATE_ENGINE_PATH,
   GATE_PACK_ID,
   MANIFEST_PATH,
@@ -184,9 +185,9 @@ export function inspectProject(
 
   const perfgymVersion = readPerfgymVersion();
   const expectedFiles = collectScaffoldFiles(stack, packsRoot, perfgymVersion);
-  // `collectScaffoldFiles` also returns user-owned starter output (tracked:
-  // false): init writes it, but it is deliberately absent from the manifest
-  // and meant to be edited, so it must never count as drift.
+  // `collectScaffoldFiles` also returns user-owned config/starter output
+  // (`tracked: false`): init writes it, but it is deliberately absent from the
+  // manifest and meant to be edited, so it must never count as drift.
   const trackedFiles = expectedFiles.filter((file) => file.tracked !== false);
   const sourceByPath = new Map(expectedFiles.map((file) => [file.path, file] as const));
   const expectedPacks = new Map<string, string>();
@@ -235,6 +236,9 @@ export function inspectProject(
 
   // --- Checksums: manifest vs disk vs the current pack source.
   for (const rel of Object.keys(manifest.files).sort(byCodeUnit)) {
+    // Older manifests tracked `perfgym.toml`; it is user-owned gate config
+    // and only its floors (plus presence) are checked below.
+    if (rel === GATE_CONFIG_PATH) continue;
     const recorded = manifest.files[rel];
     const target = path.join(root, rel);
     const actual = fs.existsSync(target) ? `sha256:${hashExistingFile(target)}` : null;
@@ -293,7 +297,7 @@ export function inspectProject(
   }
 
   // --- Floors: compare the project's gate floors with the committed scaffold.
-  const gateConfigPath = path.join(root, "perfgym.toml");
+  const gateConfigPath = path.join(root, GATE_CONFIG_PATH);
   const expectedFloors = parseTomlTable(generateGateToml(stack), "floors");
   const floorKeys = Object.keys(expectedFloors).sort(byCodeUnit);
   if (fs.existsSync(gateConfigPath)) {
@@ -308,17 +312,24 @@ export function inspectProject(
           kind: "lowered-floor",
           subject: `floors.${key}`,
           message: `floor \`${key}\` is missing (the scaffold commits ${expected})`,
-          fix: `restore \`${key} = ${expected}\` in \`perfgym.toml\``,
+          fix: `restore \`${key} = ${expected}\` in \`${GATE_CONFIG_PATH}\``,
         });
       } else if (current < expected) {
         problems.push({
           kind: "lowered-floor",
           subject: `floors.${key}`,
           message: `floor \`${key}\` was lowered from ${expected} to ${current}`,
-          fix: `restore \`${key} = ${expected}\` in \`perfgym.toml\``,
+          fix: `restore \`${key} = ${expected}\` in \`${GATE_CONFIG_PATH}\``,
         });
       }
     }
+  } else {
+    problems.push({
+      kind: "missing-file",
+      subject: GATE_CONFIG_PATH,
+      message: "gate config is missing on disk (needed to check floors)",
+      fix: `restore it from the pack or ${reinit}`,
+    });
   }
 
   // --- Pins: PerfGym dependency pins the consumer declares in its own
@@ -338,19 +349,7 @@ export function inspectProject(
     });
   }
 
-  // A lowered floor also changes perfgym.toml's checksum; report the specific
-  // floor line instead of a duplicate generic drift line for that file. A
-  // deliberately raised floor keeps the generic line (the manifest drifted).
-  const hasFloorProblem = problems.some((problem) => problem.kind === "lowered-floor");
-  const filtered = hasFloorProblem
-    ? problems.filter(
-        (problem) =>
-          problem.subject !== "perfgym.toml" ||
-          (problem.kind !== "modified-file" && problem.kind !== "stale-pack"),
-      )
-    : problems;
-
-  const sorted = sortProblems(filtered);
+  const sorted = sortProblems(problems);
   return {
     ok: sorted.length === 0,
     stack,
