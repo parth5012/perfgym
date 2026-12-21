@@ -9,6 +9,10 @@ dependency-cruiser base config.
 pnpm add -D eslint @perfgym/eslint-config
 ```
 
+pnpm 11 ignores `pnpm.overrides` in `package.json`. Put pnpm settings such as
+`overrides` and `allowBuilds` in `pnpm-workspace.yaml` instead (for example,
+when pointing `@perfgym/eslint-plugin-perfgym` at a local tarball).
+
 ## Presets
 
 | Subpath | Use for | Adds |
