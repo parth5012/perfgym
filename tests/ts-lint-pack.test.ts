@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { parse as parseYaml, parseAllDocuments } from "yaml";
-import { AstLinterEngine, resolveRules, type PresetDefinition } from "../packages/linter/src/index.js";
+import {
+  AstLinterEngine,
+  TYPESCRIPT_LINT_PRESET,
+  getBuiltinPresetNames,
+  resolveRules,
+  type PresetDefinition,
+} from "../packages/linter/src/index.js";
+import { runLintCommand } from "../packages/cli/src/commands/lifecycle.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const packDir = path.join(repoRoot, "packages/lint-packs/typescript");
@@ -47,6 +54,59 @@ describe("TS lint pack (perfgym:typescript-lint)", () => {
       expect(docs.length).toBeGreaterThanOrEqual(1);
       expect(docs[0]?.id).toBe(entry.id);
       expect(readme).toContain(entry.id);
+    }
+  });
+
+  it("registers perfgym:typescript-lint as a built-in preset usable without passing presets", () => {
+    expect(getBuiltinPresetNames()).toContain(TYPESCRIPT_LINT_PRESET);
+    const resolved = resolveRules({ extends: [TYPESCRIPT_LINT_PRESET] });
+    const ids = resolved.map((r) => r.id);
+    expect(ids).toContain("no-any-cast");
+    expect(ids).toContain("no-await-in-loops");
+    expect(ids).toContain("ts-single-owner");
+    expect(ids).toContain("ts-env-read");
+    expect(ids).toContain("ts-hooks-in-callback");
+    expect(ids).toContain("ts-empty-catch");
+    expect(ids).toContain("ts-raw-fetch");
+  });
+
+  it("runLintCommand enforces perfgym:typescript-lint rules when extended from .perfgym.yaml", async () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "perfgym-ts-preset-lint-"));
+    try {
+      writeFileSync(
+        path.join(tmpDir, ".perfgym.yaml"),
+        [
+          'version: "1.0"',
+          "target:",
+          '  name: "ts-preset-e2e"',
+          '  language: "typescript"',
+          '  files: ["src/**/*.ts"]',
+          "invariants:",
+          '  command: "node -e \'process.exit(0)\'"',
+          "extends:",
+          '  - "perfgym:typescript-lint"',
+          "metrics:",
+          '  - name: "latency"',
+          '    command: "node -e \'console.log(1)\'"',
+          '    goal: "minimize"',
+          "    weight: 1",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const targetFile = path.join(tmpDir, "bad.ts");
+      writeFileSync(targetFile, "export let x = 1;\n", "utf8");
+
+      const res = await runLintCommand({ cwd: tmpDir, files: ["bad.ts"], format: "json" });
+      expect(res.exitCode).toBe(1);
+      const report = JSON.parse(res.text) as {
+        passed: boolean;
+        matches: Array<{ ruleId: string; line: number }>;
+      };
+      expect(report.passed).toBe(false);
+      expect(report.matches.some((m) => m.ruleId === "ts-single-owner" && m.line === 1)).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 

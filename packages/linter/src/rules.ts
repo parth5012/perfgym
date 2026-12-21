@@ -3,7 +3,7 @@
  * Declarative YAML rule parser, preset composition resolver & penalty calculator.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -215,14 +215,25 @@ export interface ResolveRulesOptions {
   configPath?: string;
 }
 
-function loadBundledPresetYaml(relativePath: string): PresetDefinition {
+function loadBundledPresetYaml(
+  relativePaths: string | readonly string[],
+  label: string,
+): PresetDefinition {
+  const candidates: readonly string[] =
+    typeof relativePaths === "string" ? [relativePaths] : relativePaths;
+  const filePath = candidates
+    .map((rel) => fileURLToPath(new URL(rel, import.meta.url)))
+    .find((candidate) => existsSync(candidate));
+  if (!filePath) {
+    throw new Error(
+      `Failed to load preset ${label}: none of ${candidates.join(", ")} exist relative to ${import.meta.url}`,
+    );
+  }
   try {
-    const url = new URL(relativePath, import.meta.url);
-    const filePath = fileURLToPath(url);
     const content = readFileSync(filePath, "utf8");
     const raw = parseYaml(content) as Record<string, unknown> | null;
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.rules)) {
-      throw new Error(`Invalid preset YAML in ${relativePath}: missing 'rules' array`);
+      throw new Error(`Invalid preset YAML in ${filePath}: missing 'rules' array`);
     }
     const hasExtends = raw.extends !== undefined;
     return {
@@ -232,24 +243,30 @@ function loadBundledPresetYaml(relativePath: string): PresetDefinition {
     };
   } catch (err) {
     throw new Error(
-      `Failed to load default rules from rules.yaml: ${err instanceof Error ? err.message : String(err)}`,
+      `Failed to load preset ${label} from ${filePath}: ${err instanceof Error ? err.message : String(err)}`,
       { cause: err },
     );
   }
 }
 
 export const DEFAULT_PRESET = "perfgym:typescript-perf";
+export const TYPESCRIPT_LINT_PRESET = "perfgym:typescript-lint";
 
-const TYPESCRIPT_PERF_PRESET = loadBundledPresetYaml("./defaults/rules.yaml");
+const TYPESCRIPT_PERF_PRESET = loadBundledPresetYaml("./defaults/rules.yaml", DEFAULT_PRESET);
+const TYPESCRIPT_LINT_PRESET_DEFINITION = loadBundledPresetYaml(
+  ["../../lint-packs/typescript/preset.yaml", "./lint-packs/typescript/preset.yaml"],
+  TYPESCRIPT_LINT_PRESET,
+);
 
 export const BUILTIN_PRESETS: Readonly<Record<string, PresetDefinition>> = {
   [DEFAULT_PRESET]: TYPESCRIPT_PERF_PRESET,
+  [TYPESCRIPT_LINT_PRESET]: TYPESCRIPT_LINT_PRESET_DEFINITION,
 };
 
 export const DEFAULT_RULES: AstRule[] = TYPESCRIPT_PERF_PRESET.rules.map((r) => ({ ...(r as AstRule) }));
 
 export function loadDefaultRules(): AstRule[] {
-  return loadBundledPresetYaml("./defaults/rules.yaml").rules as AstRule[];
+  return loadBundledPresetYaml("./defaults/rules.yaml", DEFAULT_PRESET).rules as AstRule[];
 }
 
 export function getBuiltinPresetNames(): string[] {

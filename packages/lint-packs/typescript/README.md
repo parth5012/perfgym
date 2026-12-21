@@ -37,8 +37,8 @@ cp -r "$PACK_DIR/sgconfig.yml" "$PACK_DIR/rules" .
 cp -i "$PACK_DIR/eslint.config.mjs" .
 cp -i "$PACK_DIR/.dependency-cruiser.cjs" .
 
-# 3. Optional: merge rules from "$PACK_DIR/preset.yaml" into your .perfgym.yaml `rules:`
-#    (built-in CLI `extends:` registers `perfgym:typescript-perf`; pass `preset.yaml` directly to `resolveRules({ presets })`).
+# 3. Optional: add `extends: ["perfgym:typescript-lint"]` to your `.perfgym.yaml`
+#    (built-in CLI `extends:` registers both `perfgym:typescript-perf` and `perfgym:typescript-lint`, loaded from `preset.yaml`).
 
 # 4. Run the three checks
 ast-grep scan -c sgconfig.yml src
