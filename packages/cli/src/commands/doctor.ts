@@ -196,6 +196,7 @@ export function inspectProject(
 
   const problems: DoctorProblem[] = [];
   const reinit = `run \`perfgym init --stack ${stack} --force\``;
+  const update = "run `perfgym update --yes`";
 
   // --- Pins: every pack the stack scaffolds must be pinned at its source version.
   for (const [pack, version] of [...expectedPacks.entries()].sort(([a], [b]) => byCodeUnit(a, b))) {
@@ -205,7 +206,7 @@ export function inspectProject(
         kind: "missing-pin",
         subject: pack,
         message: `\`${pack}\` has no version pin in the manifest (expected ${version})`,
-        fix: reinit,
+        fix: update,
       });
       continue;
     }
@@ -217,7 +218,7 @@ export function inspectProject(
         message: isGate
           ? `gate engine is pinned at ${pinned} but this perfgym ships ${version}`
           : `lint pack \`${pack}\` is pinned at ${pinned} but the current pack ships ${version}`,
-        fix: reinit,
+        fix: update,
       });
     }
   }
@@ -227,7 +228,7 @@ export function inspectProject(
         kind: "stale-pack",
         subject: pack,
         message: `\`${pack}\` is pinned but is not part of the ${stack} stack`,
-        fix: `remove the pin or ${reinit}`,
+        fix: `remove the pin or ${update}`,
       });
     }
   }
@@ -254,7 +255,7 @@ export function inspectProject(
           kind: staleKind,
           subject: rel,
           message: "matches the current pack source but the manifest checksum is out of date",
-          fix: reinit,
+          fix: update,
         });
       } else {
         problems.push({
@@ -269,14 +270,14 @@ export function inspectProject(
         kind: staleKind,
         subject: rel,
         message: "is tracked but no longer shipped by the current pack sources",
-        fix: `delete it or ${reinit}`,
+        fix: `delete it or ${update}`,
       });
     } else if (recorded !== sourceSha) {
       problems.push({
         kind: staleKind,
         subject: rel,
         message: `copy is older than the current pack source (${shortSha(recorded)} → ${shortSha(sourceSha)})`,
-        fix: reinit,
+        fix: update,
       });
     }
   }
@@ -286,7 +287,7 @@ export function inspectProject(
         kind: "missing-checksum",
         subject: file.path,
         message: "the current pack ships this file but the manifest has no checksum for it",
-        fix: reinit,
+        fix: update,
       });
     }
   }

@@ -99,7 +99,8 @@ describe("perfgym doctor (#125)", () => {
     expect(res.exitCode).toBe(1);
     expect(res.failed).toBe(false);
     expect(res.text).toContain("**stale gate engine** `perfgym_gate.py`");
-    expect(res.text).toContain("Fix: run `perfgym init --stack typescript --force`");
+    expect(res.text).toContain("Fix: run `perfgym update --yes`");
+    expect(res.text).not.toContain("--force");
 
     const json = JSON.parse(run("json").text) as {
       ok: boolean;
@@ -108,17 +109,22 @@ describe("perfgym doctor (#125)", () => {
     expect(json.ok).toBe(false);
     expect(json.problems).toHaveLength(1);
     expect(json.problems[0]).toMatchObject({ kind: "stale-gate-engine", subject: GATE_ENGINE_PATH });
-    expect(json.problems[0].fix).toContain("perfgym init --stack typescript --force");
+    expect(json.problems[0].fix).toContain("perfgym update --yes");
+    expect(json.problems[0].fix).not.toContain("--force");
   });
 
   it("reports a stale gate engine pin", () => {
     scaffold();
     replacePin("perfgym:gate", "0.0.1");
 
-    const json = JSON.parse(run("json").text) as { problems: Array<{ kind: string; subject: string }> };
+    const json = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
 
     expect(json.problems).toHaveLength(1);
     expect(json.problems[0]).toMatchObject({ kind: "stale-gate-engine", subject: "perfgym:gate" });
+    expect(json.problems[0].fix).toContain("perfgym update --yes");
+    expect(json.problems[0].fix).not.toContain("--force");
   });
 
   it("reports a stale lint-pack pin and a stale pack file", () => {
@@ -126,11 +132,16 @@ describe("perfgym doctor (#125)", () => {
     replacePin("perfgym:typescript-lint", "0.0.1");
 
     const pinned = JSON.parse(run("json").text) as {
-      problems: Array<{ kind: string; subject: string }>;
+      problems: Array<{ kind: string; subject: string; fix: string }>;
     };
     expect(pinned.problems).toEqual([
-      expect.objectContaining({ kind: "stale-pack", subject: "perfgym:typescript-lint" }),
+      expect.objectContaining({
+        kind: "stale-pack",
+        subject: "perfgym:typescript-lint",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
     ]);
+    expect(pinned.problems[0].fix).not.toContain("--force");
 
     // A pack file that still matches its recorded checksum but not the source.
     replacePin("perfgym:typescript-lint", "0.1.0");
@@ -138,11 +149,71 @@ describe("perfgym doctor (#125)", () => {
     pinCurrentFile("rules/ts-single-owner.yml");
 
     const stale = JSON.parse(run("json").text) as {
-      problems: Array<{ kind: string; subject: string }>;
+      problems: Array<{ kind: string; subject: string; fix: string }>;
     };
     expect(stale.problems).toEqual([
-      expect.objectContaining({ kind: "stale-pack", subject: "rules/ts-single-owner.yml" }),
+      expect.objectContaining({
+        kind: "stale-pack",
+        subject: "rules/ts-single-owner.yml",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
     ]);
+    expect(stale.problems[0].fix).not.toContain("--force");
+  });
+
+  it("suggests perfgym update --yes for stale manifest checksum, extra pin, and untracked file", () => {
+    scaffold();
+    // Disk matches source, manifest checksum is stale.
+    writeManifest(
+      readManifest()
+        .split("\n")
+        .map((line) => (line.startsWith('"sgconfig.yml" =') ? '"sgconfig.yml" = "sha256:0000"' : line))
+        .join("\n"),
+    );
+    const staleChecksum = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
+    expect(staleChecksum.problems).toEqual([
+      expect.objectContaining({
+        kind: "stale-pack",
+        subject: "sgconfig.yml",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
+    ]);
+    expect(staleChecksum.problems[0].fix).not.toContain("--force");
+
+    // Extra pack pin not part of the stack.
+    scaffold();
+    writeManifest(readManifest().replace("[packs]\n", '[packs]\n"perfgym:python-lint" = "0.1.0"\n'));
+    const extraPin = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
+    expect(extraPin.problems).toEqual([
+      expect.objectContaining({
+        kind: "stale-pack",
+        subject: "perfgym:python-lint",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
+    ]);
+    expect(extraPin.problems[0].fix).not.toContain("--force");
+
+    // File tracked in the manifest but no longer shipped by the pack.
+    scaffold();
+    const removedRel = "rules/removed-rule.yml";
+    fs.writeFileSync(abs(removedRel), "# removed\n", "utf8");
+    const removedDigest = `sha256:${sha256(fs.readFileSync(abs(removedRel)))}`;
+    writeManifest(`${readManifest().trimEnd()}\n"${removedRel}" = "${removedDigest}"\n`);
+    const untracked = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
+    expect(untracked.problems).toEqual([
+      expect.objectContaining({
+        kind: "stale-pack",
+        subject: removedRel,
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
+    ]);
+    expect(untracked.problems[0].fix).not.toContain("--force");
   });
 
   it("reports a lowered floor with the committed and current values", () => {
@@ -156,6 +227,7 @@ describe("perfgym doctor (#125)", () => {
     expect(res.exitCode).toBe(1);
     expect(res.text).toContain("**lowered floor** `floors.min_lint_score`");
     expect(res.text).toContain("lowered from 100 to 90");
+    expect(res.text).toContain("Fix: restore `min_lint_score = 100` in `perfgym.toml`");
     // The floor line replaces the generic perfgym.toml drift line.
     expect(res.text).not.toContain("**modified file** `perfgym.toml`");
     expect(res.text.match(/❌/g)).toHaveLength(1);
@@ -165,10 +237,16 @@ describe("perfgym doctor (#125)", () => {
     scaffold();
     editFile("perfgym.toml", (contents) => contents.replace("min_lint_score = 100\n", ""));
 
-    const json = JSON.parse(run("json").text) as { problems: Array<{ kind: string; message: string }> };
+    const json = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; message: string; fix: string }>;
+    };
 
     expect(json.problems).toEqual([
-      expect.objectContaining({ kind: "lowered-floor", message: expect.stringContaining("missing") }),
+      expect.objectContaining({
+        kind: "lowered-floor",
+        message: expect.stringContaining("missing"),
+        fix: expect.stringContaining("restore `min_lint_score = 100` in `perfgym.toml`"),
+      }),
     ]);
   });
 
@@ -181,26 +259,45 @@ describe("perfgym doctor (#125)", () => {
         .join("\n"),
     );
 
-    const json = JSON.parse(run("json").text) as { problems: Array<{ kind: string; subject: string }> };
+    const json = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
 
     expect(json.problems).toEqual([
-      expect.objectContaining({ kind: "missing-pin", subject: "perfgym:typescript-lint" }),
+      expect.objectContaining({
+        kind: "missing-pin",
+        subject: "perfgym:typescript-lint",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
     ]);
+    expect(json.problems[0].fix).not.toContain("--force");
   });
 
   it("reports a modified file and a missing file", () => {
     scaffold();
     fs.appendFileSync(abs("sgconfig.yml"), "\n# local edit\n", "utf8");
 
-    const modified = JSON.parse(run("json").text) as { problems: Array<{ kind: string; subject: string }> };
+    const modified = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
     expect(modified.problems).toEqual([
-      expect.objectContaining({ kind: "modified-file", subject: "sgconfig.yml" }),
+      expect.objectContaining({
+        kind: "modified-file",
+        subject: "sgconfig.yml",
+        fix: expect.stringContaining("perfgym init --stack typescript --force"),
+      }),
     ]);
 
     fs.rmSync(abs("sgconfig.yml"));
-    const missing = JSON.parse(run("json").text) as { problems: Array<{ kind: string; subject: string }> };
+    const missing = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
     expect(missing.problems).toEqual([
-      expect.objectContaining({ kind: "missing-file", subject: "sgconfig.yml" }),
+      expect.objectContaining({
+        kind: "missing-file",
+        subject: "sgconfig.yml",
+        fix: expect.stringContaining("perfgym init --stack typescript --force"),
+      }),
     ]);
   });
 
@@ -213,10 +310,17 @@ describe("perfgym doctor (#125)", () => {
         .join("\n"),
     );
 
-    const json = JSON.parse(run("json").text) as { problems: Array<{ kind: string; subject: string }> };
+    const json = JSON.parse(run("json").text) as {
+      problems: Array<{ kind: string; subject: string; fix: string }>;
+    };
     expect(json.problems).toEqual([
-      expect.objectContaining({ kind: "missing-checksum", subject: "sgconfig.yml" }),
+      expect.objectContaining({
+        kind: "missing-checksum",
+        subject: "sgconfig.yml",
+        fix: expect.stringContaining("perfgym update --yes"),
+      }),
     ]);
+    expect(json.problems[0].fix).not.toContain("--force");
   });
 
   it("throws a ConfigError when the project has no manifest", () => {
