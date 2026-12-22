@@ -274,6 +274,21 @@ describe("init --stack scaffolding (#123)", () => {
     expect(fs.readFileSync(gateConfigPath, "utf8")).not.toContain("custom-eslint");
   });
 
+  it("refuses a stack change that would keep another stack's untouched gate config", () => {
+    touch("package.json", "{}");
+    expect(runInit({ cwd: testDir, stack: "typescript" }).success).toBe(true);
+    touch("pyproject.toml", "[project]\nname = \"example\"\n");
+
+    const refused = runInit({ cwd: testDir, stack: "auto" });
+    expect(refused.success).toBe(false);
+    expect(refused.message).toContain("perfgym.toml");
+    expect(refused.message).toContain("--force");
+
+    const forced = runInit({ cwd: testDir, stack: "auto", force: true });
+    expect(forced.success).toBe(true);
+    expect(fs.readFileSync(path.join(testDir, GATE_CONFIG_PATH), "utf8")).toContain("backend-ast-guards");
+  });
+
   it("keeps the legacy init behaviour when no stack is requested", () => {
     const res = runInit({ cwd: testDir });
 
