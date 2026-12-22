@@ -38,8 +38,11 @@ import {
 import { liveSessionFor } from "./live-session.js";
 import { detectProjectLanguage, type SupportedLanguage } from "./project-language.js";
 import {
+  GATE_CONFIG_PATH,
+  INIT_STACKS,
   buildScaffoldPlan,
   detectInitStack,
+  generateGateToml,
   isInitStack,
   sha256,
   writeScaffoldPlan,
@@ -824,6 +827,26 @@ export function runInit(options: InitOptions = {}): InitResult {
     tracked: entry.tracked,
   }));
   const base = { configPath, config, stack, manifestPath: plan.manifestPath, files };
+
+  // `perfgym.toml` is user-owned, so the scaffold skips it on re-init. But if it
+  // still holds another stack's untouched default, a stack change would leave
+  // the gate scanning the old paths (and skip the new stack's steps) while
+  // `doctor` only compares floors and passes. Refuse that case unless `force`.
+  const gateConfigPath = path.join(cwd, GATE_CONFIG_PATH);
+  const staleGateStack =
+    options.force || !fs.existsSync(gateConfigPath)
+      ? undefined
+      : INIT_STACKS.find(
+          (candidate) =>
+            candidate !== stack && generateGateToml(candidate) === fs.readFileSync(gateConfigPath, "utf8"),
+        );
+  if (staleGateStack !== undefined) {
+    return {
+      success: false,
+      message: `Refusing to change the stack from ${staleGateStack} to ${stack}: \`${GATE_CONFIG_PATH}\` still holds the untouched ${staleGateStack} gate config. Re-run with --force to regenerate it for the ${stack} stack.`,
+      ...base,
+    };
+  }
 
   if (dryRun) {
     return {
