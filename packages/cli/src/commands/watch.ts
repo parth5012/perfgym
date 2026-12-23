@@ -67,7 +67,7 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const evaluateChanged = async (changedFiles: string[]) => {
-    if (stopped) return;
+    if (stopped || changedFiles.length === 0) return;
     if (running) {
       for (const f of changedFiles) pendingFiles.add(f);
       return;
@@ -157,6 +157,7 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
         debounceTimer = setTimeout(() => {
           const batch = [...pendingFiles];
           pendingFiles = new Set<string>();
+          if (batch.length === 0) return;
           void evaluateChanged(batch);
         }, debounceMs);
       });
