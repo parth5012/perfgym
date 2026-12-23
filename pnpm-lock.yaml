@@ -17,6 +17,9 @@ importers:
       '@ai-sdk/openai':
         specifier: ^4.0.99
         version: 4.0.99(zod@3.25.76)
+      '@ast-grep/lang-kotlin':
+        specifier: ^0.0.8
+        version: 0.0.8
       '@ast-grep/napi':
         specifier: ^0.51.0
         version: 0.51.0
@@ -63,6 +66,9 @@ importers:
       globals:
         specifier: ^17.15.0
         version: 17.15.0
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
       tsx:
         specifier: ^4.19.0
         version: 4.23.15
@@ -221,6 +227,14 @@ packages:
     engines: {node: '>= 20.0.0'}
     hasBin: true
 
+  '@ast-grep/lang-kotlin@0.0.8':
+    resolution: {integrity: sha512-YAtlY5rczorgXZykKVuhGXq5pXe1psg6KC2NmPWvvg12NPpE3xU/FC/Iw5Y7FVPs6dEtH/MEOjFo64lGHfctAw==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
   '@ast-grep/napi-darwin-arm64@0.51.0':
     resolution: {integrity: sha512-jKzwYtHqVAY3F6Ch9sE4zRc2iDP74U2bJB2AucRDpQe3HrHUz4rCCfXS4PZpq9FL+kI6YS+qglZG3LRgnv1JsA==}
     engines: {node: '>= 10'}
@@ -282,6 +296,9 @@ packages:
   '@ast-grep/napi@0.51.0':
     resolution: {integrity: sha512-thHIZoygVkwW/6yBFBgqPtmKpAnEfwsJyIFliKo6hxkXlYLLfvwReDH2le/5zk358ir/97IJdTB7xv309LYbSQ==}
     engines: {node: '>= 10'}
+
+  '@ast-grep/setup-lang@0.0.7':
+    resolution: {integrity: sha512-rl+SjaIl94zdF/QSVeOCtYfFjpfNn4XO0pv92WyJNNc6S3Mi1qS4JTUuvJ266rXKjzjMmdcpzDfkTQgXgNjHqg==}
 
   '@babel/code-frame@7.29.20':
     resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
@@ -1519,6 +1536,16 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.30:
     resolution: {integrity: sha512-zkd+e9S1AQHhmaBKye9zlFHWjOwVgqXl1q3ECYy8561K7qxR2cREf/STLskulBFd78k6AOFeA+ff1TtEzk9bAA==}
     engines: {node: ^10 || ^12 || >=14}
@@ -1852,6 +1879,10 @@ snapshots:
       '@ast-grep/cli-win32-ia32-msvc': 0.51.4
       '@ast-grep/cli-win32-x64-msvc': 0.51.4
 
+  '@ast-grep/lang-kotlin@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
   '@ast-grep/napi-darwin-arm64@0.51.0':
     optional: true
 
@@ -1890,6 +1921,8 @@ snapshots:
       '@ast-grep/napi-win32-arm64-msvc': 0.51.0
       '@ast-grep/napi-win32-ia32-msvc': 0.51.0
       '@ast-grep/napi-win32-x64-msvc': 0.51.0
+
+  '@ast-grep/setup-lang@0.0.7': {}
 
   '@babel/code-frame@7.29.20':
     dependencies:
@@ -2933,6 +2966,12 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
+
+  playwright@1.66.1:
+    dependencies:
+      playwright-core: 1.66.1
 
   postcss@8.5.30:
     dependencies:

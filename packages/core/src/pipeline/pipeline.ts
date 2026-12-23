@@ -24,6 +24,7 @@ import type {
 import { runInvariantGate } from "./invariants.js";
 import { computeMetricResult, resolveTimerStampRequirement, runBenchmark } from "./benchmark.js";
 import { computeFitnessVerdict } from "./fitness.js";
+import { componentPenalty, evaluateComponentBudgets, type ComponentMetric } from "./component.js";
 
 /**
  * ============================================================================
@@ -94,6 +95,8 @@ export interface EvaluateStepOptions {
   readonly samples?: number;
   /** Explicit harness dir for tamper verification; defaults to the frozen one. */
   readonly harnessDir?: string;
+  /** Optional collected component metrics evaluated against `config.components` (Map 15, #94). */
+  readonly componentMetrics?: readonly ComponentMetric[];
 }
 
 interface InitializeHarnessOptions {
@@ -473,6 +476,11 @@ export class EvaluationPipeline {
       readonly distributions: readonly BenchmarkDistribution[];
     }
   ): StepEvaluation {
+    const componentBudgets = this.#config.components ?? [];
+    const compPenalty =
+      meta.opts?.componentMetrics && componentBudgets.length > 0
+        ? componentPenalty(evaluateComponentBudgets([...meta.opts.componentMetrics], componentBudgets))
+        : 0;
     const verdict = computeFitnessVerdict({
       invariants: stageData.invariants,
       violations: stageData.violations,
@@ -483,6 +491,7 @@ export class EvaluationPipeline {
       floorCoefficient: meta.opts?.floorCoefficient ?? this.#config.floorCoefficient,
       weights: Object.fromEntries(this.#config.metrics.map((m) => [m.name, m.weight])),
       primaryGoal: this.#config.metrics[0]?.goal,
+      ...(compPenalty > 0 ? { componentPenalty: compPenalty } : {}),
     });
 
     return {
