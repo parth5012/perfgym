@@ -34,12 +34,27 @@ export function detectWebProfile(root: string): WebPlatformProfile {
   const hasFile = (p: string) => existsSync(join(root, p));
 
   const isNext = has("next") || hasFile("next.config.js") || hasFile("next.config.mjs") || hasFile("next.config.ts");
+  const isVitest =
+    has("vitest") ||
+    hasFile("vitest.config.ts") ||
+    hasFile("vitest.config.js") ||
+    hasFile("vitest.config.mjs") ||
+    hasFile("vitest.config.mts");
   const isVite = has("vite") || hasFile("vite.config.ts") || hasFile("vite.config.js") || hasFile("vite.config.mjs");
   const isBun = hasFile("bun.lockb") || hasFile("bun.lock");
   const pm = isBun ? "bun" : "npm";
 
-  const invariantCmd =
-    scripts.test ? (pm === "bun" ? "bun run test" : `${pm} test`) : scripts["test:unit"] ? `${pm} run test:unit` : DEFAULT_INVARIANT;
+  const invariantCmd = scripts.test
+    ? pm === "bun"
+      ? "bun run test"
+      : `${pm} test`
+    : scripts["test:unit"]
+      ? `${pm} run test:unit`
+      : isVitest
+        ? pm === "bun"
+          ? "bunx vitest run"
+          : "npx vitest run"
+        : DEFAULT_INVARIANT;
 
   const metricCommands: WebMetricCommand[] = [];
   if (scripts.build) {
