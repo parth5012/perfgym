@@ -23,4 +23,12 @@ describe("detectWebProfile", () => {
     expect(profile.name).toBe("next-web");
     expect(profile.targetGlobs).toContain("app/**/*.{ts,tsx,js,jsx}");
   });
+
+  it("uses vitest invariant default when vitest.config.ts is present without scripts.test", () => {
+    const root = mkdtempSync(join(tmpdir(), "web-"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "vitest-app" }));
+    writeFileSync(join(root, "vitest.config.ts"), "export default {};\n");
+    const profile = detectWebProfile(root);
+    expect(profile.defaultInvariantCommand).toBe("npx vitest run");
+  });
 });

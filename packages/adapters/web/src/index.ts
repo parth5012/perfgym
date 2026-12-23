@@ -6,3 +6,4 @@
 export * from "./profile.js";
 export * from "./detect.js";
 export * from "./collectors/index.js";
+export * from "./report.js";
