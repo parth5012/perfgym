@@ -24,6 +24,7 @@ describe("renderTrendReportHtml", () => {
     const html = renderTrendReportHtml([
       { step: 1, p50: Number.NaN, p99: 10 },
       { step: 2, p50: 5, p99: Number.POSITIVE_INFINITY },
+      { step: Number.NaN, p50: 5, p99: 8 },
     ]);
     expect(html).toContain("No finite trend samples recorded.");
     expect(html).not.toContain("<polyline");

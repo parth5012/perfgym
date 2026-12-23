@@ -39,7 +39,13 @@ export function detectWebProfile(root: string): WebPlatformProfile {
     hasFile("vitest.config.ts") ||
     hasFile("vitest.config.js") ||
     hasFile("vitest.config.mjs") ||
-    hasFile("vitest.config.mts");
+    hasFile("vitest.config.mts") ||
+    hasFile("vitest.config.cts") ||
+    hasFile("vitest.workspace.ts") ||
+    hasFile("vitest.workspace.js") ||
+    hasFile("vitest.workspace.mjs") ||
+    hasFile("vitest.workspace.mts") ||
+    hasFile("vitest.workspace.cts");
   const isVite = has("vite") || hasFile("vite.config.ts") || hasFile("vite.config.js") || hasFile("vite.config.mjs");
   const isBun = hasFile("bun.lockb") || hasFile("bun.lock");
   const pm = isBun ? "bun" : "npm";

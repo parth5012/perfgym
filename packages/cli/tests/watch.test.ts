@@ -131,6 +131,29 @@ describe("runWatchCommand", () => {
     }
   });
 
+  it("emits parseable JSON on the no-baseline invariant path when format is json", async () => {
+    const dir = makeTempDir("perfgym-watch-json-");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeBasicConfig(dir);
+
+    const events: string[] = [];
+    const watcher = runWatchCommand({
+      cwd: dir,
+      debounceMs: 25,
+      format: "json",
+      onEvent: (msg) => events.push(msg),
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 80));
+      writeFileSync(join(dir, "src", "index.ts"), "export const ok = true;\n", "utf8");
+      const msg = await waitForEvent(events);
+      const parsed = JSON.parse(msg) as { passed: boolean };
+      expect(parsed.passed).toBe(true);
+    } finally {
+      watcher.stop();
+    }
+  });
+
   it("throws when watch root does not exist", () => {
     const dir = makeTempDir("perfgym-watch-missing-");
     writeBasicConfig(dir);

@@ -18,27 +18,27 @@ function escapeHtml(input: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function buildPolyline(
+function scalePoints(
   points: readonly TrendPoint[],
-  accessor: (p: TrendPoint) => number,
   width: number,
   height: number,
   pad: number,
   minVal: number,
   maxVal: number,
-): string {
+): Array<{ step: number; p50: number; p99: number; x: number; y50: number; y99: number }> {
   const plotW = width - pad * 2;
   const plotH = height - pad * 2;
   const valSpan = maxVal - minVal || 1;
   const stepSpan = points.length > 1 ? points.length - 1 : 1;
 
-  return points
-    .map((p, idx) => {
-      const x = pad + (points.length > 1 ? (idx / stepSpan) * plotW : plotW / 2);
-      const y = pad + plotH - ((accessor(p) - minVal) / valSpan) * plotH;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  return points.map((p, idx) => ({
+    step: p.step,
+    p50: p.p50,
+    p99: p.p99,
+    x: pad + (points.length > 1 ? (idx / stepSpan) * plotW : plotW / 2),
+    y50: pad + plotH - ((p.p50 - minVal) / valSpan) * plotH,
+    y99: pad + plotH - ((p.p99 - minVal) / valSpan) * plotH,
+  }));
 }
 
 /**
@@ -52,7 +52,7 @@ export function renderTrendReportHtml(
   const title = escapeHtml(options.title ?? "PerfGym Trend Report");
   const unit = escapeHtml(options.unit ?? "ms");
   const valid = points
-    .filter((p) => Number.isFinite(p.p50) && Number.isFinite(p.p99))
+    .filter((p) => Number.isFinite(p.step) && Number.isFinite(p.p50) && Number.isFinite(p.p99))
     .sort((a, b) => a.step - b.step);
 
   const width = 720;
@@ -71,22 +71,14 @@ export function renderTrendReportHtml(
       if (p.p50 > maxVal) maxVal = p.p50;
       if (p.p99 > maxVal) maxVal = p.p99;
     }
-    const p50Line = buildPolyline(valid, (p) => p.p50, width, height, pad, minVal, maxVal);
-    const p99Line = buildPolyline(valid, (p) => p.p99, width, height, pad, minVal, maxVal);
-    const stepSpan = valid.length > 1 ? valid.length - 1 : 1;
-    const plotW = width - pad * 2;
-    const plotH = height - pad * 2;
-    const valSpan = maxVal - minVal || 1;
-    const circles = valid
-      .flatMap((p, idx) => {
-        const x = pad + (valid.length > 1 ? (idx / stepSpan) * plotW : plotW / 2);
-        const y50 = pad + plotH - ((p.p50 - minVal) / valSpan) * plotH;
-        const y99 = pad + plotH - ((p.p99 - minVal) / valSpan) * plotH;
-        return [
-          `<circle cx="${x.toFixed(1)}" cy="${y50.toFixed(1)}" r="3" fill="#2563eb"><title>Step ${p.step} p50: ${p.p50} ${unit}</title></circle>`,
-          `<circle cx="${x.toFixed(1)}" cy="${y99.toFixed(1)}" r="3" fill="#dc2626"><title>Step ${p.step} p99: ${p.p99} ${unit}</title></circle>`,
-        ];
-      })
+    const scaled = scalePoints(valid, width, height, pad, minVal, maxVal);
+    const p50Line = scaled.map((p) => `${p.x.toFixed(1)},${p.y50.toFixed(1)}`).join(" ");
+    const p99Line = scaled.map((p) => `${p.x.toFixed(1)},${p.y99.toFixed(1)}`).join(" ");
+    const circles = scaled
+      .flatMap((p) => [
+        `<circle cx="${p.x.toFixed(1)}" cy="${p.y50.toFixed(1)}" r="3" fill="#2563eb"><title>Step ${p.step} p50: ${p.p50} ${unit}</title></circle>`,
+        `<circle cx="${p.x.toFixed(1)}" cy="${p.y99.toFixed(1)}" r="3" fill="#dc2626"><title>Step ${p.step} p99: ${p.p99} ${unit}</title></circle>`,
+      ])
       .join("\n      ");
 
     chart = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${title} p50 and p99 trend chart">
