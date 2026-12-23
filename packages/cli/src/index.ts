@@ -1117,12 +1117,12 @@ program
 
 program
   .command("watch")
-  .description("Watch target files and re-run invariants on change (no commits)")
+  .description("Watch target files and re-run evaluation on change (no commits)")
   .option(...OUTPUT_OPTIONS[0])
   .option(...OUTPUT_OPTIONS[1])
   .action((options: OutputOptions) => {
-    runFormattedSync(options, () => {
-      runWatchCommand();
+    runFormattedSync(options, (formatter) => {
+      runWatchCommand({ format: formatter.format });
     });
   });
 
