@@ -2,11 +2,12 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { detectMobileProfile } from "./profile.js";
+import { AstLinterEngine } from "../../../linter/src/index.js";
+import { COMPOSE_LINT_RULES, detectMobileProfile } from "./profile.js";
 import { parseLayoutTime } from "./collectors/index.js";
 
 describe("detectMobileProfile", () => {
-  it("exposes the Gradle invariant and the three metric commands", () => {
+  it("exposes the Gradle invariant, three metrics, and Compose lint presets", () => {
     const root = mkdtempSync(join(tmpdir(), "mobile-"));
     try {
       writeFileSync(join(root, "build.gradle.kts"), "");
@@ -17,8 +18,57 @@ describe("detectMobileProfile", () => {
       expect(names).toContain("recomposition_count");
       expect(names).toContain("layout_time_ms");
       expect(names).toContain("dex_size_bytes");
+      expect(profile.rulePresets).toEqual(COMPOSE_LINT_RULES.map((r) => r.id));
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Compose unstable-state AST rules", () => {
+  it("flags unstable Kotlin/Compose patterns and ignores stable equivalents", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "compose-lint-"));
+    try {
+      const badFile = join(dir, "BadScreen.kt");
+      const goodFile = join(dir, "GoodScreen.kt");
+      writeFileSync(
+        badFile,
+        `
+class BadState {
+  var count = 0
+}
+@Composable
+fun BadCard(items: MutableList<String>) {
+  val state = mutableStateOf(0)
+}
+`,
+      );
+      writeFileSync(
+        goodFile,
+        `
+class GoodState {
+  val count = 0
+}
+@Composable
+fun GoodCard(items: List<String>) {
+  val state = remember { mutableStateOf(0) }
+}
+`,
+      );
+
+      const engine = new AstLinterEngine(COMPOSE_LINT_RULES);
+      const badResult = await engine.scan([badFile]);
+      expect(badResult.scanErrors).toEqual([]);
+      const badRuleIds = badResult.violations.map((v) => v.ruleId);
+      expect(badRuleIds).toContain("compose-mutable-state-without-remember");
+      expect(badRuleIds).toContain("compose-mutable-collection-param");
+      expect(badRuleIds).toContain("compose-unstable-var-property");
+
+      const goodResult = await engine.scan([goodFile]);
+      expect(goodResult.scanErrors).toEqual([]);
+      expect(goodResult.violations).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

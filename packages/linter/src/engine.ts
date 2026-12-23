@@ -30,6 +30,9 @@ function languageForFile(file: string): string {
       return "javascript";
     case ".jsx":
       return "jsx";
+    case ".kt":
+    case ".kts":
+      return "kotlin";
     default:
       return "typescript";
   }
@@ -79,14 +82,16 @@ export class AstLinterEngine {
         continue;
       }
 
-      // Tier 1 fast typecheck scan.
-      const tier1 = this.typecheck.tier1Scan([{ path: file, content }]);
-      for (const v of tier1.violations) {
-        violations.push(v);
-        typeErrors.push(`${file}:${v.line} ${v.message}`);
-      }
-
       const language = languageForFile(file);
+
+      // Tier 1 fast typecheck scan is TypeScript/JavaScript only.
+      if (language !== "kotlin") {
+        const tier1 = this.typecheck.tier1Scan([{ path: file, content }]);
+        for (const v of tier1.violations) {
+          violations.push(v);
+          typeErrors.push(`${file}:${v.line} ${v.message}`);
+        }
+      }
 
       for (const rule of this.rules) {
         const lang = rule.language ?? language;

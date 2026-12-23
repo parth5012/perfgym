@@ -9,8 +9,20 @@
  *   relational operators `inside` / `has` / `not` / `follows`.
  */
 
-import { parse, Lang } from "@ast-grep/napi";
+import { createRequire } from "node:module";
+import { parse, registerDynamicLanguage, Lang } from "@ast-grep/napi";
 import type { SgNode, SgRoot } from "@ast-grep/napi";
+
+const require = createRequire(import.meta.url);
+let kotlinRegistered = false;
+
+function ensureKotlinLanguage(): void {
+  if (kotlinRegistered) return;
+  const loaded = require("@ast-grep/lang-kotlin") as { default?: unknown } & Record<string, unknown>;
+  const lang = loaded.default ?? loaded;
+  registerDynamicLanguage({ kotlin: lang as never });
+  kotlinRegistered = true;
+}
 
 export type MatcherLanguage =
   | "ts"
@@ -21,6 +33,8 @@ export type MatcherLanguage =
   | "jsx"
   | "html"
   | "css"
+  | "kt"
+  | "kotlin"
   | string;
 
 export interface AstMatch {
@@ -63,6 +77,8 @@ export interface AstMatcherSpec {
   has?: string | string[];
   not?: string | string[];
   follows?: string | string[];
+  regex?: string;
+  notInsidePattern?: string;
 }
 
 function toLang(language: string): string {
@@ -81,6 +97,11 @@ function toLang(language: string): string {
       return Lang.Html;
     case "css":
       return Lang.Css;
+    case "kt":
+    case "kts":
+    case "kotlin":
+      ensureKotlinLanguage();
+      return "kotlin";
     default:
       // Allow callers to pass through a raw Lang value or custom language.
       return language;
@@ -114,13 +135,20 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
   const has = toKinds(spec.has);
   const not = toKinds(spec.not);
   const follows = toKinds(spec.follows);
+  const regex = spec.regex?.trim();
+  const notInsidePattern = spec.notInsidePattern?.trim();
 
   if (!pattern && !kind) {
     throw new Error("Rule matcher needs a pattern or a kind.");
   }
 
   const relational =
-    inside.length > 0 || has.length > 0 || not.length > 0 || follows.length > 0;
+    inside.length > 0 ||
+    has.length > 0 ||
+    not.length > 0 ||
+    follows.length > 0 ||
+    Boolean(regex) ||
+    Boolean(notInsidePattern);
   if (!relational) {
     if (pattern && !kind) return pattern;
     return {
@@ -131,20 +159,29 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
     };
   }
 
+  const notClauses: Record<string, unknown>[] = [];
+  if (not.length > 0) {
+    notClauses.push({ has: { ...relationOperand(not), stopBy: "end" } });
+  }
+  if (notInsidePattern) {
+    notClauses.push({ inside: { pattern: notInsidePattern, stopBy: "end" } });
+  }
+
   const rule: Record<string, unknown> = {
     ...(pattern ? { pattern } : {}),
     ...(kind ? { kind } : {}),
+    ...(regex ? { regex } : {}),
     // `inside` keeps the v0 `stopBy: end` semantics: the ancestor may be any
     // distance above the match, not only the direct parent.
     ...(inside.length > 0 ? { inside: { ...relationOperand(inside), stopBy: "end" } } : {}),
     // `has`/`not` search the whole subtree: an await nested in a block is
     // still "inside" the loop, and a default neighbor stop would miss it.
     ...(has.length > 0 ? { has: { ...relationOperand(has), stopBy: "end" } } : {}),
-    // `not` is the negated containment relation: the selected node must not
-    // have any of the listed kinds as a descendant.
-    ...(not.length > 0
-      ? { not: { has: { ...relationOperand(not), stopBy: "end" } } }
-      : {}),
+    ...(notClauses.length === 1
+      ? { not: notClauses[0]! }
+      : notClauses.length > 1
+        ? { not: { any: notClauses } }
+        : {}),
     ...(follows.length > 0 ? { follows: relationOperand(follows) } : {}),
   };
   return { rule };
