@@ -168,6 +168,11 @@ export interface FitnessParams {
    * significance threshold and the fitness score are untouched.
    */
   readonly floorCoefficient?: number;
+  /**
+   * Optional penalty contributed by failed component budgets (Map 15, #94).
+   * Non-finite or negative values sanitize to 0.
+   */
+  readonly componentPenalty?: number;
 }
 
 // ============================================================================
@@ -421,7 +426,17 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
     }
   }
   const penaltyResolution = sumPenalties(params.violations);
-  const reasons = [...weightResolution.notes, ...penaltyResolution.notes];
+  const rawComponentPenalty = params.componentPenalty ?? 0;
+  const componentPenalty =
+    typeof rawComponentPenalty === "number" && Number.isFinite(rawComponentPenalty) && rawComponentPenalty > 0
+      ? rawComponentPenalty
+      : 0;
+  const totalPenalty = penaltyResolution.total + componentPenalty;
+  const reasons = [
+    ...weightResolution.notes,
+    ...penaltyResolution.notes,
+    ...(componentPenalty > 0 ? [`Component budget penalty: -${componentPenalty}`] : []),
+  ];
 
   // 4. Measurement hygiene — non-finite Δ% is a measurement error.
   const invalidMetric = params.metrics.find(
@@ -440,7 +455,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
         )}) — measurement error, step rejected`,
       },
       reasons,
-      totalPenalty: penaltyResolution.total,
+      totalPenalty,
     });
   }
 
@@ -459,7 +474,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
         message: "No metric results produced — nothing was measured",
       },
       reasons,
-      totalPenalty: penaltyResolution.total,
+      totalPenalty,
     });
   }
 
@@ -478,7 +493,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
         )}% is below the minimum significance threshold (${minThreshold}%) — treated as measurement noise`,
       },
       reasons,
-      totalPenalty: penaltyResolution.total,
+      totalPenalty,
       primaryDeltaPercent: primaryDelta,
       tailGuardCeiling: ceiling,
       currentP99,
@@ -492,7 +507,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
   for (const m of params.metrics) {
     perfScore += (weightResolution.normalized[m.name] ?? 1) * m.deltaPercent;
   }
-  const score = perfScore - penaltyResolution.total;
+  const score = perfScore - totalPenalty;
 
   if (!Number.isFinite(score)) {
     return finish({
@@ -505,7 +520,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
         message: "Non-finite fitness score — measurement error",
       },
       reasons: [...reasons, "Non-finite fitness score; treated as a measurement error"],
-      totalPenalty: penaltyResolution.total,
+      totalPenalty,
       primaryDeltaPercent: primaryDelta,
       tailGuardCeiling: ceiling,
       currentP99,
@@ -524,7 +539,7 @@ export function computeFitnessVerdict(params: FitnessParams): FitnessVerdict {
     isSignificant,
     tailGuardPassed,
     reasons,
-    totalPenalty: penaltyResolution.total,
+    totalPenalty,
     primaryDeltaPercent: primaryDelta,
     tailGuardCeiling: ceiling,
     currentP99,
