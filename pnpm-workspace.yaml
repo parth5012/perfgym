@@ -4,4 +4,5 @@ packages:
 
 allowBuilds:
   '@ast-grep/cli': true
+  '@ast-grep/lang-kotlin': true
   esbuild: true
