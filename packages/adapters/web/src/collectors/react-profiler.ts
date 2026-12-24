@@ -195,7 +195,9 @@ export class ReactProfilerCollector implements MetricCollector {
     const metrics = await this.collectComponentMetrics();
     if (metrics.length === 0) {
       throw new Error(
-        "No React Profiler entries captured; wire <Profiler onRender={window.__PERFGYM_ON_RENDER__}>",
+        this.options.selector
+          ? `No React Profiler entries captured for selector "${this.options.selector}"; wire <Profiler onRender={window.__PERFGYM_ON_RENDER_FOR__("${this.options.selector}")}>`
+          : "No React Profiler entries captured; wire <Profiler onRender={window.__PERFGYM_ON_RENDER__}>",
       );
     }
     const kind = this.options.metric ?? "render_duration_ms";
