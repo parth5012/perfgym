@@ -19,6 +19,24 @@ export interface ScanResult {
   scanErrors: string[];
 }
 
+function canonicalLanguage(lang: string): string {
+  const normalized = lang.trim().toLowerCase();
+  if (normalized === "ts") return "typescript";
+  if (normalized === "js") return "javascript";
+  if (normalized === "kt" || normalized === "kts") return "kotlin";
+  return normalized;
+}
+
+function ruleMatchesFileLanguage(ruleLanguage: string | undefined, fileLanguage: string): boolean {
+  if (!ruleLanguage) return true;
+  const r = canonicalLanguage(ruleLanguage);
+  const f = canonicalLanguage(fileLanguage);
+  if (r === f) return true;
+  // Allow explicit TS/JS/JSX rules to run across compatible TS/JS files as before.
+  const webLangs = new Set(["typescript", "tsx", "javascript", "jsx"]);
+  return webLangs.has(r) && webLangs.has(f);
+}
+
 function languageForFile(file: string): string {
   const ext = extname(file).toLowerCase();
   switch (ext) {
@@ -94,6 +112,7 @@ export class AstLinterEngine {
       }
 
       for (const rule of this.rules) {
+        if (!ruleMatchesFileLanguage(rule.language, language)) continue;
         const lang = rule.language ?? language;
         const result = parseAndMatchSpec(rule, content, lang);
         if (result.error) {

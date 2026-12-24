@@ -17,14 +17,19 @@ export interface MobilePlatformProfile {
 export const COMPOSE_LINT_RULES: AstRule[] = [
   {
     id: "compose-mutable-state-without-remember",
-    message: "mutableStateOf() outside remember {} resets state on every recomposition",
+    message: "mutableStateOf() outside remember {} / rememberSaveable {} resets state on every recomposition",
     severity: "error",
     penalty: 40,
     action: "penalize",
     language: "kotlin",
     pattern: "mutableStateOf($$$ARGS)",
-    notInsidePattern: "remember { $$$BODY }",
-    fix: "Wrap mutableStateOf(...) inside remember { mutableStateOf(...) }",
+    notInsidePattern: [
+      "remember { $$$BODY }",
+      "remember($$$KEYS) { $$$BODY }",
+      "rememberSaveable { $$$BODY }",
+      "rememberSaveable($$$KEYS) { $$$BODY }",
+    ],
+    fix: "Wrap mutableStateOf(...) inside remember { ... } or rememberSaveable { ... }",
   },
   {
     id: "compose-mutable-collection-param",
@@ -47,6 +52,7 @@ export const COMPOSE_LINT_RULES: AstRule[] = [
     language: "kotlin",
     pattern: "var $NAME = $VAL",
     inside: ["class_body"],
+    notInside: ["function_declaration"],
     fix: "Prefer immutable val properties or @Immutable/@Stable state holders",
   },
 ];

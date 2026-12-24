@@ -78,7 +78,8 @@ export interface AstMatcherSpec {
   not?: string | string[];
   follows?: string | string[];
   regex?: string;
-  notInsidePattern?: string;
+  notInside?: string | string[];
+  notInsidePattern?: string | string[];
 }
 
 function toLang(language: string): string {
@@ -136,7 +137,8 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
   const not = toKinds(spec.not);
   const follows = toKinds(spec.follows);
   const regex = spec.regex?.trim();
-  const notInsidePattern = spec.notInsidePattern?.trim();
+  const notInside = toKinds(spec.notInside);
+  const notInsidePatterns = toKinds(spec.notInsidePattern);
 
   if (!pattern && !kind) {
     throw new Error("Rule matcher needs a pattern or a kind.");
@@ -148,7 +150,8 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
     not.length > 0 ||
     follows.length > 0 ||
     Boolean(regex) ||
-    Boolean(notInsidePattern);
+    notInside.length > 0 ||
+    notInsidePatterns.length > 0;
   if (!relational) {
     if (pattern && !kind) return pattern;
     return {
@@ -163,8 +166,11 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
   if (not.length > 0) {
     notClauses.push({ has: { ...relationOperand(not), stopBy: "end" } });
   }
-  if (notInsidePattern) {
-    notClauses.push({ inside: { pattern: notInsidePattern, stopBy: "end" } });
+  if (notInside.length > 0) {
+    notClauses.push({ inside: { ...relationOperand(notInside), stopBy: "end" } });
+  }
+  for (const pat of notInsidePatterns) {
+    notClauses.push({ inside: { pattern: pat, stopBy: "end" } });
   }
 
   const rule: Record<string, unknown> = {

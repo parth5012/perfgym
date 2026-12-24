@@ -173,4 +173,33 @@ describe("parseAndMatchSpec structural tier (#137)", () => {
     expect(res.matches).toHaveLength(1);
     expect(res.matches[0]!.text).toContain("console.log(x)");
   });
+
+  it("filters matches with regex, notInside, and notInsidePattern arrays", () => {
+    const regexRes = parseAndMatchSpec(
+      { kind: "type_identifier", regex: "^Mutable(List|Map)$" },
+      "const a: MutableList = 1; const b: List = 2; const c: MutableMap = 3;",
+      "typescript",
+    );
+    expect(regexRes.error).toBeUndefined();
+    expect(regexRes.matches.map((m) => m.text)).toEqual(["MutableList", "MutableMap"]);
+
+    const notInsideRes = parseAndMatchSpec(
+      { pattern: "foo($X)", notInside: "function_declaration" },
+      "foo(1); function wrap() { foo(2); }",
+      "typescript",
+    );
+    expect(notInsideRes.error).toBeUndefined();
+    expect(notInsideRes.matches.map((m) => m.text)).toEqual(["foo(1)"]);
+
+    const notInsidePatternRes = parseAndMatchSpec(
+      {
+        pattern: "bar($X)",
+        notInsidePattern: ["safeA(() => { $$$BODY })", "safeB(() => { $$$BODY })"],
+      },
+      "bar(1); safeA(() => { bar(2); }); safeB(() => { bar(3); });",
+      "typescript",
+    );
+    expect(notInsidePatternRes.error).toBeUndefined();
+    expect(notInsidePatternRes.matches.map((m) => m.text)).toEqual(["bar(1)"]);
+  });
 });

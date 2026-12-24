@@ -58,7 +58,7 @@ function aggregateMetrics(raw: RawProfilerEntry[], options: ReactProfilerOptions
     if (!name) continue;
     if (options.componentName && name !== options.componentName) continue;
     const selector = typeof entry.selector === "string" ? entry.selector : undefined;
-    if (options.selector && selector !== undefined && selector !== options.selector) continue;
+    if (options.selector && selector !== options.selector) continue;
 
     const phase = entry.phase === "mount" ? "mount" : "update";
     const duration =

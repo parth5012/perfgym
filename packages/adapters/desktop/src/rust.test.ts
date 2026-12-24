@@ -107,8 +107,19 @@ describe("desktop electron CDP collector", () => {
         expect(ipc.unit).toBe("ms");
         expect(ipc.value).toBeGreaterThanOrEqual(0);
       } finally {
-        proc.kill("SIGTERM");
-        rmSync(userDataDir, { recursive: true, force: true });
+        if (proc.exitCode === null && proc.signalCode === null) {
+          await new Promise<void>((resolve) => {
+            const forceKill = setTimeout(() => {
+              proc.kill("SIGKILL");
+            }, 3000);
+            proc.once("exit", () => {
+              clearTimeout(forceKill);
+              resolve();
+            });
+            proc.kill("SIGTERM");
+          });
+        }
+        rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }
     },
     30000,
