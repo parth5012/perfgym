@@ -74,6 +74,7 @@ export interface AstMatcherSpec {
   pattern?: string;
   kind?: string;
   inside?: string | string[];
+  insideStopBy?: "end" | "neighbor";
   has?: string | string[];
   not?: string | string[];
   follows?: string | string[];
@@ -177,9 +178,11 @@ export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Recor
     ...(pattern ? { pattern } : {}),
     ...(kind ? { kind } : {}),
     ...(regex ? { regex } : {}),
-    // `inside` keeps the v0 `stopBy: end` semantics: the ancestor may be any
-    // distance above the match, not only the direct parent.
-    ...(inside.length > 0 ? { inside: { ...relationOperand(inside), stopBy: "end" } } : {}),
+    // `inside` defaults to `stopBy: "end"` (any ancestor); `"neighbor"` restricts
+    // to direct children of the matched container kind.
+    ...(inside.length > 0
+      ? { inside: { ...relationOperand(inside), stopBy: spec.insideStopBy ?? "end" } }
+      : {}),
     // `has`/`not` search the whole subtree: an await nested in a block is
     // still "inside" the loop, and a default neighbor stop would miss it.
     ...(has.length > 0 ? { has: { ...relationOperand(has), stopBy: "end" } } : {}),

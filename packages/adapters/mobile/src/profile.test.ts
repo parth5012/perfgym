@@ -48,6 +48,10 @@ fun BadCard(items: MutableList<String>) {
         `
 class GoodState {
   val count = 0
+  init { var initLocal = 0 }
+  val computed = run { var runLocal = 1; runLocal }
+  val lazyVal get() { var getLocal = 2; return getLocal }
+  constructor() { var ctorLocal = 3 }
   @Composable
   fun GoodCard(items: List<String>, key: String) {
     val s1 = remember { mutableStateOf(0) }

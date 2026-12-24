@@ -26,6 +26,8 @@ export interface AstRule {
    * without encoding brittle multi-statement block shapes.
    */
   inside?: string | string[];
+  /** Controls ast-grep `inside` traversal boundary (defaults to `"end"`). Use `"neighbor"` for direct parent only. */
+  insideStopBy?: "end" | "neighbor";
   /** Structural tier (#137): required node kind (ast-grep `kind`). */
   kind?: string;
   /** Structural tier (#137): the match must contain one of these kinds. */

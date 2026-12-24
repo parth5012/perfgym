@@ -1,21 +1,30 @@
 import type { ComponentMetric, MetricCollector, MetricResult } from "../../../../core/src/index.js";
 
 /**
- * Browser init script injected before page scripts run. Pages wire their React
- * `<Profiler id="Name" onRender={window.__PERFGYM_ON_RENDER__}>` callback to
- * capture render duration, phase ("mount" | "update"), and wasted renders.
+ * Browser init script injected before page scripts run.
+ * - For standard React `<Profiler id="Name" onRender={window.__PERFGYM_ON_RENDER__}>`,
+ *   argument 7 (React's deprecated `interactions` Set) is ignored so it is never
+ *   stringified into a bogus `selector: "[object Set]"`.
+ * - To bind a CSS selector for strict `options.selector` filtering, wire
+ *   `<Profiler id="Name" onRender={window.__PERFGYM_ON_RENDER_FOR__("#chart")}>`.
  */
 export const REACT_PROFILER_INIT_SCRIPT = `(() => {
   const entries = (window.__PERFGYM_REACT_PROFILER__ = window.__PERFGYM_REACT_PROFILER__ || []);
-  window.__PERFGYM_ON_RENDER__ = (id, phase, actualDuration, baseDuration, _startTime, _commitTime, selector) => {
+  const record = (selector, id, phase, actualDuration, baseDuration) => {
     const wasted = phase === "update" && baseDuration > 0 && actualDuration >= baseDuration * 0.8 ? 1 : 0;
     entries.push({
       name: String(id),
-      ...(selector ? { selector: String(selector) } : {}),
+      ...(typeof selector === "string" && selector.length > 0 ? { selector } : {}),
       renderDurationMs: Number(actualDuration),
       phase: phase === "mount" ? "mount" : "update",
       wastedRenders: wasted,
     });
+  };
+  window.__PERFGYM_ON_RENDER__ = (id, phase, actualDuration, baseDuration, _startTime, _commitTime, maybeSelector) => {
+    record(typeof maybeSelector === "string" ? maybeSelector : undefined, id, phase, actualDuration, baseDuration);
+  };
+  window.__PERFGYM_ON_RENDER_FOR__ = (selector) => (id, phase, actualDuration, baseDuration) => {
+    record(selector, id, phase, actualDuration, baseDuration);
   };
 })();`;
 
