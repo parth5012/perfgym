@@ -90,6 +90,10 @@ describe("desktop electron CDP collector", () => {
               resolve(match[1]!);
             }
           });
+          proc.on("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
           proc.on("exit", (code) => {
             clearTimeout(timer);
             reject(new Error(`chromium exited early with code ${code}: ${buf}`));

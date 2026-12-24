@@ -109,17 +109,31 @@ export class CdpMetricCollector implements MetricCollector {
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`CDP connection timed out after ${timeoutMs}ms`)), timeoutMs);
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error(`CDP connection timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
         ws.addEventListener("open", () => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           resolve();
         });
         ws.addEventListener("error", () => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           reject(new Error(`Failed to connect to CDP endpoint ${wsUrl}`));
         });
         ws.addEventListener("close", () => {
           rejectAll(new Error("CDP WebSocket closed unexpectedly"));
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(new Error(`CDP WebSocket closed before open: ${wsUrl}`));
+          }
         });
       });
 

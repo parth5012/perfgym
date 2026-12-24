@@ -52,7 +52,7 @@ export const COMPOSE_LINT_RULES: AstRule[] = [
     language: "kotlin",
     pattern: "var $NAME = $VAL",
     inside: ["class_body"],
-    notInside: ["function_declaration"],
+    insideStopBy: "neighbor",
     fix: "Prefer immutable val properties or @Immutable/@Stable state holders",
   },
 ];

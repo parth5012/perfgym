@@ -64,9 +64,15 @@ describe("ReactProfilerCollector", () => {
           <div id="chart">Chart</div>
           <button id="rerender">Update</button>
           <script>
-            window.__PERFGYM_ON_RENDER__?.("Chart", "mount", 4.5, 5.0, 0, 1, "#chart");
+            // Standard React <Profiler onRender> with a Set as arg 7 must NOT record "[object Set]" as selector.
+            window.__PERFGYM_ON_RENDER__?.("Unscoped", "mount", 9.9, 5.0, 0, 1, new Set());
+            // Selector-bound callback must match options.selector strictly; other selectors are excluded.
+            const onChart = window.__PERFGYM_ON_RENDER_FOR__("#chart");
+            const onOther = window.__PERFGYM_ON_RENDER_FOR__("#other");
+            onOther("Other", "mount", 50.0, 5.0, 0, 1);
+            onChart("Chart", "mount", 4.5, 5.0, 0, 1);
             document.getElementById("rerender").addEventListener("click", () => {
-              window.__PERFGYM_ON_RENDER__?.("Chart", "update", 12.2, 10.0, 10, 22, "#chart");
+              onChart("Chart", "update", 12.2, 10.0, 10, 22);
             });
           </script>
         </body></html>`);
@@ -96,6 +102,12 @@ describe("ReactProfilerCollector", () => {
       expect(primary.name).toBe("render_duration_ms");
       expect(primary.value).toBe(12.2);
       expect(primary.unit).toBe("ms");
+
+      // Without options.selector, standard React <Profiler onRender> (Set as arg 7) keeps selector undefined.
+      const unfiltered = await new ReactProfilerCollector({ url, executablePath }).collectComponentMetrics();
+      const unscoped = unfiltered.find((m) => m.name === "Unscoped");
+      expect(unscoped).toBeDefined();
+      expect(unscoped?.selector).toBeUndefined();
     },
     30000,
   );
