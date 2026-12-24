@@ -48,10 +48,14 @@ fun BadCard(items: MutableList<String>) {
         `
 class GoodState {
   val count = 0
-}
-@Composable
-fun GoodCard(items: List<String>) {
-  val state = remember { mutableStateOf(0) }
+  @Composable
+  fun GoodCard(items: List<String>, key: String) {
+    val s1 = remember { mutableStateOf(0) }
+    val s2 = remember(key) { mutableStateOf(0) }
+    val s3 = rememberSaveable { mutableStateOf(0) }
+    val s4 = rememberSaveable(key) { mutableStateOf(0) }
+    var localCounter = 0
+  }
 }
 `,
       );
@@ -67,6 +71,13 @@ fun GoodCard(items: List<String>) {
       const goodResult = await engine.scan([goodFile]);
       expect(goodResult.scanErrors).toEqual([]);
       expect(goodResult.violations).toEqual([]);
+
+      // Verify Kotlin rules do not run against TypeScript files.
+      const tsFile = join(dir, "ignored.ts");
+      writeFileSync(tsFile, "declare function mutableStateOf(n: number): number;\nexport const x = mutableStateOf(0);\n");
+      const tsResult = await engine.scan([tsFile]);
+      expect(tsResult.scanErrors).toEqual([]);
+      expect(tsResult.violations).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

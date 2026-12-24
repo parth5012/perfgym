@@ -36,8 +36,10 @@ export interface AstRule {
   follows?: string | string[];
   /** Optional regex filter on matched node text (used for Kotlin/Compose rules). */
   regex?: string;
-  /** Optional ast-grep pattern the match must NOT be nested inside (e.g. `remember { $$$BODY }`). */
-  notInsidePattern?: string;
+  /** Optional AST kind(s) the match must NOT be nested inside. */
+  notInside?: string | string[];
+  /** Optional ast-grep pattern(s) the match must NOT be nested inside (e.g. `remember { $$$BODY }`). */
+  notInsidePattern?: string | string[];
   fix?: string;
   tier?: RuleTier;
   provisional?: boolean;

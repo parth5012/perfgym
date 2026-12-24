@@ -45,6 +45,7 @@ async function resolveWebSocketUrl(rawUrl: string, timeoutMs: number): Promise<s
 
 /**
  * Zero-dependency Chrome DevTools Protocol metric collector (Map 15, #96).
+ * Requires Node.js >= 22 (built-in `globalThis.WebSocket`).
  *
  * Used for Electron apps (or any Chromium/WebView2 target exposing CDP). Tauri
  * apps use `RustCargoBenchCollector` for their Rust side and do not need Electron.
@@ -106,22 +107,22 @@ export class CdpMetricCollector implements MetricCollector {
       }
     });
 
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`CDP connection timed out after ${timeoutMs}ms`)), timeoutMs);
-      ws.addEventListener("open", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      ws.addEventListener("error", () => {
-        clearTimeout(timer);
-        reject(new Error(`Failed to connect to CDP endpoint ${wsUrl}`));
-      });
-      ws.addEventListener("close", () => {
-        rejectAll(new Error("CDP WebSocket closed unexpectedly"));
-      });
-    });
-
     try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`CDP connection timed out after ${timeoutMs}ms`)), timeoutMs);
+        ws.addEventListener("open", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        ws.addEventListener("error", () => {
+          clearTimeout(timer);
+          reject(new Error(`Failed to connect to CDP endpoint ${wsUrl}`));
+        });
+        ws.addEventListener("close", () => {
+          rejectAll(new Error("CDP WebSocket closed unexpectedly"));
+        });
+      });
+
       const metric = this.options.metric ?? "js_heap_used_bytes";
       if (metric === "ipc_latency_ms") {
         const expression = this.options.ipcExpression ?? "1 + 1";
