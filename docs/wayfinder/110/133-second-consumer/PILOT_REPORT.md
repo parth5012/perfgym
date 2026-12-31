@@ -4,7 +4,7 @@
 **Date:** 2026-12-20
 **Host:** Windows 11 (win32), Git Bash (MSYS), Node v26.7.0, pnpm 11.15.0, Python 3.13.9, uv 0.9.11, Ruff 0.14.4, ast-grep 0.51.4, git 2.51.0
 **Branch:** `wf/110-133-second-consumer`
-**Status:** Done (pilot reproduced end-to-end; registry publish remains a human step)
+**Status:** Done (pilot reproduced 2026-12-20; packages released 2026-12-23 — see [section 9](#9-post-publish-close-out-addendum-2026-12-31))
 
 ## 1. Pilot project
 
@@ -28,7 +28,7 @@ The consumer source is ordinary application code, not fixtures:
 
 ## 2. Registry substitution and limitations
 
-The npm/PyPI packages are **not published yet**, so no registry install was possible. The pilot used local artifacts built from this worktree:
+At pilot time (2026-12-20), the npm/PyPI packages had not yet been released, so the initial pilot run installed local artifacts built from this worktree. All three programme packages (`@perfgym/eslint-config@0.1.0`, `@perfgym/eslint-plugin-perfgym@0.1.0`, `perfgym-py==0.1.0`) went live on 2026-12-23 — see [section 9](#9-post-publish-close-out-addendum-2026-12-31) for registry-install evidence and accepted deviations. Bare `perfgym` remains intentionally reserved per `#129`.
 
 | Package | Artifact | Built with |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Artifact directory: `C:/Users/DELL/AppData/Local/Temp/opencode/pilot-133/artifac
 Limitations recorded explicitly:
 
 - The "new release" `0.2.0` is synthesised from the current build. It is a realistic pin/content bump, not a historical release.
-- A real registry install would not need the pnpm override described in section 3.
+- A real registry install of `@perfgym/eslint-config@0.1.0` and `@perfgym/eslint-plugin-perfgym@0.1.0` does not need the pnpm override described in section 3 (confirmed in `#130` live-npm smoke on 2026-12-23).
 - One host (Windows), one pilot project, one update cycle.
 
 ## 3. Commands and exit codes
@@ -281,8 +281,8 @@ The CRLF false positive is fixed in the current code.
 
 | # | Friction | Impact | Disposition |
 | --- | --- | --- | --- |
-| 1 | Registry packages are unpublished; local tarballs are the only install path | Blocks a literal registry install | Limitation; publish is a human step |
-| 2 | `@perfgym/eslint-config` tarball depends on the plugin by semver, so a local install needs a pnpm override | Local-only | Limitation; disappears after publish |
+| 1 | At pilot time (2026-12-20), registry packages were not yet released; local tarballs were used for the initial run | Blocked a registry install on 2026-12-20 | **Resolved 2026-12-23** (`#130`, `#131`; see section 9) |
+| 2 | `@perfgym/eslint-config` tarball depends on the plugin by semver, so a local install needs a pnpm override | Local-only | **Resolved 2026-12-23** for registry installs (`#130`) |
 | 3 | pnpm 11 ignores `pnpm.overrides` in `package.json`; settings live in `pnpm-workspace.yaml` | Setup confusion | Follow-up F6 (docs) |
 | 4 | pnpm 11 blocks `@ast-grep/cli` postinstall; the platform binary package was not linked | Gate cannot find ast-grep | Fixed by the TS pack README note (section 5) |
 | 5 | On Windows the Python gate cannot execute pnpm `.bin` shims; `ast-grep.exe` must be on `PATH` | Gate exits 2 with a raw WinError | Documented in the TS pack README; better error is follow-up F4 |
@@ -311,7 +311,7 @@ Verification of the worktree after the fixes:
 
 ## 6. Follow-ups
 
-These need GitHub issues on `parth5012/perfgym`; this agent may not create or comment on issues, so they are recorded here for the parent to file.
+All seven follow-ups were filed as GitHub issues on `parth5012/perfgym` and merged/closed via PRs `#169`–`#175` (2026-12-22): F1 `#161` (PR `#171`), F2 `#162` (PR `#172`), F3 `#163` (PR `#170`), F4 `#164` (PR `#174`), F5 `#165` (PR `#173`), F6 `#166` (PR `#169`), F7 `#167` (PR `#175`).
 
 - **F1 - doctor: suggest `perfgym update --yes` for stale pins/checksums.** Today every stale problem says `run perfgym init --stack <stack> --force`, which overwrites local edits. Update is the safe path for `stale-pack`, `stale-gate-engine`, `missing-pin` and `missing-checksum`; keep the force hint only for `modified-file` / `missing-file` / `lowered-floor`.
 - **F2 - update: count pack pin advances in the plan summary.** A pin-only bump prints "3 packs changed" in the header but `0 re-pin` in the plan line.
@@ -330,13 +330,29 @@ These need GitHub issues on `parth5012/perfgym`; this agent may not create or co
 | A seeded violation turns it red with rule ids | Met - `ts-single-owner@6`, `F401@3`, `py-db-call-in-loop@16`, exit 1 |
 | One pin-bump update applies through the Phase 3 protocol | Met - pin edit, doctor red (4), `update --yes`, doctor green, gate green, idempotent second run |
 | The update mechanism survives a real consumer layout | Met - 13 unchanged + 1 create, no conflicts, manifest rewritten |
-| Registry install (npm + PyPI) | **Not met** - packages are unpublished; local tarballs/wheel were used and recorded as a limitation |
-| Retrospective on Map 17 | Content is in this report; posting the comment needs a human/parent agent with issue access |
+| Registry install (npm + PyPI) | **Met (2026-12-23)** - `@perfgym/eslint-config@0.1.0` + `@perfgym/eslint-plugin-perfgym@0.1.0` live-npm smoke in `#130` (`7985822123`); `perfgym-py==0.1.0` clean `uv venv` smoke in `#131` (`7985503965`); bare `perfgym` intentionally reserved per `#129` |
+| Retrospective on Map 17 | **Met (2026-12-20)** - posted on `#106` (`#issuecomment-7886085137`); close-out comment `#8248378224` (2026-12-31) |
 
-**Verdict:** the programme exit criteria are met for the reproducible local pilot. The one remaining gate is the human publish step (npm `@perfgym` scope and PyPI `perfgym-py`); after that, a single repeat of section 3.2 with `pnpm add -D perfgym @perfgym/eslint-config` would close the registry-install row.
+**Verdict:** all Map 17 / `#133` programme exit criteria are met as of 2026-12-23 (verified 2026-12-31). Repeat command for the published packages (bare `perfgym` stays reserved per `#129`): `npm install --save-dev @perfgym/eslint-config@0.1.0 eslint@10 typescript` and `uv pip install perfgym-py==0.1.0`. See [section 9](#9-post-publish-close-out-addendum-2026-12-31) for accepted deviations.
 
 ## 8. Limitations
 
 - One pilot project, one stack (`fullstack`), one host (Windows), one bump cycle.
 - `0.2.0` is a constructed release, not a real historical one.
 - Gate timings and the "minutes" adoption claim are not measured with a stopwatch; the friction log is qualitative.
+
+## 9. Post-publish close-out addendum (2026-12-31)
+
+- **Packages live at `0.1.0` (verified 2026-12-31):**
+  - `@perfgym/eslint-config@0.1.0` (`latest`, dependency `@perfgym/eslint-plugin-perfgym: ^0.1.0`, no `workspace:` leak) — live-npm consumer smoke in `#130` (`#issuecomment-7985822123`: `npm install --save-dev @perfgym/eslint-config@0.1.0 eslint@10 typescript`, `base`/`node`/`expo` loaded, clean TS 0 errors, seeded TS flagged `perfgym/no-comments`, `perfgym/single-owner`, `perfgym/empty-catch`, and `@perfgym/eslint-config/depcruise/base.json` resolved).
+  - `@perfgym/eslint-plugin-perfgym@0.1.0` (`latest`) — live on npm.
+  - `perfgym-py==0.1.0` (wheel + sdist) — published via `.github/workflows/release.yml` OIDC run `51281325686` (`success`) on tag `v0.1.0` (`fb228ef2a22ee7353e19502ca35d8cf6e8952d91`). Clean `uv venv` + `uv pip install perfgym-py==0.1.0` + `perfgym-py-guards --help` (exit 0) recorded in `#131` (`#issuecomment-7985503965`).
+  - Bare `perfgym` returns 404 on npm and PyPI by design (reserved under `#129` publishing policy).
+- **Follow-ups closed:** F1–F7 (`#161`–`#167`) all merged via PRs `#169`–`#175` and closed on 2026-12-22.
+- **Map #106 close-out:** all 4 child maps (`#107`–`#110`), all 28 child/flow tickets (`#111`–`#138`), and all 7 follow-ups (`#161`–`#167`) are `closed/completed`; all 27 programme PR merge commits are ancestors of `origin/main` (`b325df7`). `CI` (`51619521533`) and `Gym` (`51619521519`) are `success` on `b325df7`.
+- **Accepted deviations / deferred human evidence (non-blocking for `0.1.0`):**
+  - npm `0.1.0` packages carry npm registry `dist.signatures` but no `dist.attestations` (one-time manual bootstrap documented in `#130`; `0.1.1+` will use `release.yml` OIDC `--provenance`). Placeholder version `0.0.0-stage` also remains listed on both npm packages (consider deprecating in a future cleanup).
+  - PyPI `perfgym-py==0.1.0` serves PEP 740 provenance (HTTP 200 for both `.whl` and `.tar.gz`); `.github/workflows/release.yml` does not explicitly pass `attestations: true` (verify on `0.1.1`).
+  - `@perfgym/eslint-config@0.1.0` published tarball predates PR `#169`'s 4-line README edit (`pnpm-workspace.yaml` note); runtime JS, `.d.ts`, and `depcruise/base.json` are identical and README picks up in `0.1.1`.
+  - `#128` real GitHub reusable-workflow caller run remains marked `pending human evidence` in `packages/lint-packs/README.md`.
+  - `#132` real Dependabot PR is naturally deferred to a consumer repo (simulated bump passed).

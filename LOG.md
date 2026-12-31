@@ -580,4 +580,11 @@ Status: Done. Red→green TDD for the 4 testable CRs; 4 red tests confirmed fail
 - Verification: `pnpm build`, `pnpm typecheck`, `eslint` on changed files (0 errors, 0 warnings); targeted vitest `packages/adapters/web/`, `packages/adapters/desktop/`, `packages/cli/tests/watch.test.ts` (5 files, 19/19 passed); `tests/preset-composition.test.ts` (15/15) and `packages/linter/tests/matcher.test.ts` (16/16) passed earlier; CLI `--help` and MCP stdio `initialize` + `tools/list` verified. Baseline full run: 86/87 files, 1034/1035 tests (sole failure was CPU-load-sensitive `matcher.test.ts` 15ms micro-benchmark at 19.1ms under parallel load; passed standalone).
 - Pipeline note: in-session self-review applied (sorted trend points by step, JSON-formatted watch no-baseline fallback); `ocr-review` skipped (no UI screenshot diff; inline SVG HTML helper covered by unit tests).
 
+## MAP #106 wayfinder-ship - Programme close-out & council R1 fixes - 2026-12-31 - Done
+- Branch `docs/map-106-close-out-addendum` (from `origin/main` `b325df7`).
+- Verified all 4 child maps (`#107`–`#110`), all 28 child/flow tickets (`#111`–`#138`), and all 7 pilot follow-ups (`#161`–`#167`, PRs `#169`–`#175`) are `closed/completed`, all 27 programme PR merge commits are ancestors of `origin/main`, `CI` (`51619521533`) and `Gym` (`51619521519`) are green on `b325df7`, and all three packages are live at `0.1.0` (`@perfgym/eslint-config`, `@perfgym/eslint-plugin-perfgym`, `perfgym-py` via `release.yml` OIDC run `51281325686` on tag `v0.1.0` -> `fb228ef`).
+- Closed `#106` (`completed`, `2026-12-31T08:06:21Z`, comment `#8248378224`) and ticked stale child checklists on `#109` (`#123`–`#128`) and `#110` (`#129`–`#133`).
+- Updated `docs/wayfinder/110/133-second-consumer/PILOT_REPORT.md` to replace stale pre-publish status lines with the post-publish close-out addendum (`#130`/`#131` live-registry smokes, bare `perfgym` reserved per `#129`, follow-ups `#161`–`#167` closed, accepted `0.1.0` deviations documented).
+- Pipeline note: docs-only PR; `ocr-review` skipped (no code diff).
+
 
