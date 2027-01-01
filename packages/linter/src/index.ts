@@ -65,9 +65,13 @@ export interface RuleOverride {
   language?: string;
   enabled?: boolean;
   inside?: string | string[];
+  insideStopBy?: "end" | "neighbor";
   kind?: string;
   has?: string | string[];
   not?: string | string[];
+  notInside?: string | string[];
+  notInsidePattern?: string | string[];
+  regex?: string;
   follows?: string | string[];
   fix?: string;
   tier?: RuleTier;

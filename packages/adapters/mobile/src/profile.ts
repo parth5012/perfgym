@@ -23,6 +23,7 @@ export const COMPOSE_LINT_RULES: AstRule[] = [
     action: "penalize",
     language: "kotlin",
     pattern: "mutableStateOf($$$ARGS)",
+    inside: ["function_declaration"],
     notInsidePattern: [
       "remember { $$$BODY }",
       "remember($$$KEYS) { $$$BODY }",

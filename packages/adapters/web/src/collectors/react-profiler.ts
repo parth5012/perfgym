@@ -201,11 +201,21 @@ export class ReactProfilerCollector implements MetricCollector {
       );
     }
     const kind = this.options.metric ?? "render_duration_ms";
-    const value = metrics.reduce((acc, m) => {
-      if (kind === "wasted_renders") return acc + m.wastedRenders;
-      if (kind === "phase_count") return acc + (m.phaseCount ?? 1);
-      return Number.isFinite(m.renderDurationMs) ? Math.max(acc, m.renderDurationMs) : acc;
-    }, 0);
+    let value: number;
+    if (kind === "render_duration_ms") {
+      const finiteDurations = metrics
+        .map((m) => m.renderDurationMs)
+        .filter((d) => Number.isFinite(d));
+      if (finiteDurations.length === 0) {
+        throw new Error("Captured React Profiler entries had no finite renderDurationMs values");
+      }
+      value = finiteDurations.reduce((max, d) => (d > max ? d : max));
+    } else {
+      value = metrics.reduce(
+        (acc, m) => acc + (kind === "wasted_renders" ? m.wastedRenders : (m.phaseCount ?? 1)),
+        0,
+      );
+    }
 
     return {
       name: kind,

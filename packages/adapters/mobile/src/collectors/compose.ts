@@ -1,12 +1,12 @@
 import { PlainExecutor, execOrThrow } from "../../../../core/src/index.js";
 import type { MetricCollector, MetricResult } from "../../../../core/src/index.js";
 
-export function parseRecompositionCount(output: string): number {
+export function parseRecompositionCount(output: string): number | null {
   for (const line of output.split(/\r?\n/)) {
-    const m = line.match(/recomposition[s]?\s*[:=]\s*(\d+)/i);
+    const m = line.match(/\brecomposition(?:_count|s)?\s*[:=]\s*(\d+)/i);
     if (m) return parseInt(m[1], 10);
   }
-  return 0;
+  return null;
 }
 
 /**
@@ -20,7 +20,7 @@ export class ComposeRecompositionCollector implements MetricCollector {
   async collect(): Promise<MetricResult> {
     const { stdout, stderr } = await execOrThrow(this.executor, this.command, { timeoutMs: 30000 });
     const value = parseRecompositionCount(`${stdout}\n${stderr}`);
-    if (value <= 0) throw new Error("recomposition count not found");
+    if (value === null) throw new Error("recomposition count not found");
     return { name: "recomposition_count", value, unit: "count", improved: false, deltaPercent: 0 };
   }
 }

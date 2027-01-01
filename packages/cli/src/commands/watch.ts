@@ -23,6 +23,23 @@ export interface WatchOptions {
 }
 
 /**
+ * Derive the directory root to pass to `fs.watch` from a target glob.
+ * Strips the first segment containing glob metacharacters (`*`, `?`, `{`, `[`)
+ * so leading-wildcard or brace globs watch `"."` instead of throwing ENOENT.
+ */
+export function deriveWatchRoot(glob: string): string {
+  const normalized = glob.replace(/\\/g, "/").replace(/^\.\//, "");
+  const parts = normalized.split("/");
+  const dirParts = parts.slice(0, -1);
+  const staticParts: string[] = [];
+  for (const part of dirParts) {
+    if (!part || /[*?{[]/.test(part)) break;
+    staticParts.push(part);
+  }
+  return staticParts.length > 0 ? staticParts.join("/") : ".";
+}
+
+/**
  * Watch target files and re-run evaluation on change (Map 15, #97).
  *
  * Shares internals with `step`/`baseline` (`EvaluationPipeline`,
@@ -87,6 +104,7 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
           baseRef: "HEAD",
         };
         const existingFiles = changedFiles.filter((file) => existsSync(path.resolve(cwd, file)));
+        if (existingFiles.length === 0) return;
         const evaluation = await pipeline.evaluateStep(context, existingFiles, {
           baseline: primaryBaselineDist,
           baselineMetrics: state.baselineMetrics,
@@ -140,7 +158,8 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
     }
   };
 
-  const roots = new Set(files.map((f: string) => (f.includes("/") ? f.split("/")[0] : ".")));
+  const matchFiles = files.map((f: string) => f.replace(/\\/g, "/").replace(/^\.\//, ""));
+  const roots = new Set(matchFiles.map((f: string) => deriveWatchRoot(f)));
   try {
     for (const root of roots) {
       const watchDir = path.resolve(cwd, root);
@@ -151,7 +170,7 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
         if (!filename || stopped) return;
         const rel = filename.toString().replace(/\\/g, "/");
         const fullPath = root === "." ? rel : `${root}/${rel}`;
-        if (!files.some((f: string) => matchesGlob(f, fullPath))) return;
+        if (!matchFiles.some((f: string) => matchesGlob(f, fullPath))) return;
         pendingFiles.add(fullPath);
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {

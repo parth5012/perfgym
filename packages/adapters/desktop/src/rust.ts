@@ -6,7 +6,9 @@ export function parseCargoBenchJson(output: string): number[] {
   for (const line of output.split(/\r?\n/)) {
     try {
       const obj = JSON.parse(line);
-      if (typeof obj?.mean?.estimate === "number") samples.push(obj.mean.estimate);
+      if (typeof obj?.mean?.estimate === "number" && Number.isFinite(obj.mean.estimate)) {
+        samples.push(obj.mean.estimate);
+      }
     } catch {}
   }
   return samples;

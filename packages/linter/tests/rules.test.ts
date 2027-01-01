@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RULES,
   RuleSchema,
+  RuleOverrideSchema,
   parseRules,
   validateRule,
   loadDefaultRules,
@@ -80,5 +81,36 @@ rules:
 
   it("RuleSchema validates", () => {
     expect(() => RuleSchema.parse({ id: "x", message: "m", severity: "error", penalty: -5, pattern: "p" })).toThrow();
+  });
+
+  it("RuleSchema and RuleOverrideSchema preserve Compose structural fields", () => {
+    const rule = RuleSchema.parse({
+      id: "compose-rule",
+      message: "msg",
+      severity: "warning",
+      penalty: 15,
+      kind: "type_identifier",
+      regex: "^Mutable(List|Map|Set)$",
+      inside: ["parameter"],
+      insideStopBy: "neighbor",
+      notInside: ["class_body"],
+      notInsidePattern: ["remember { $$$BODY }"],
+    });
+    expect(rule.regex).toBe("^Mutable(List|Map|Set)$");
+    expect(rule.insideStopBy).toBe("neighbor");
+    expect(rule.notInside).toEqual(["class_body"]);
+    expect(rule.notInsidePattern).toEqual(["remember { $$$BODY }"]);
+
+    const override = RuleOverrideSchema.parse({
+      id: "compose-rule",
+      regex: "^MutableList$",
+      insideStopBy: "end",
+      notInside: ["init_block"],
+      notInsidePattern: ["rememberSaveable { $$$BODY }"],
+    });
+    expect(override.regex).toBe("^MutableList$");
+    expect(override.insideStopBy).toBe("end");
+    expect(override.notInside).toEqual(["init_block"]);
+    expect(override.notInsidePattern).toEqual(["rememberSaveable { $$$BODY }"]);
   });
 });

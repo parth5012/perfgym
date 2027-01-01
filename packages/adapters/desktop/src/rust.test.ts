@@ -34,6 +34,16 @@ describe("desktop rust adapter", () => {
     expect(parseCargoBenchJson(output)).toEqual([1_500_000, 2_500_000]);
   });
 
+  it("ignores non-finite or non-numeric mean estimates", () => {
+    const output = [
+      JSON.stringify({ mean: { estimate: "123" } }),
+      JSON.stringify({ mean: { estimate: null } }),
+      '{"mean":{"estimate":1e999}}',
+      JSON.stringify({ mean: { estimate: 1_000_000 } }),
+    ].join("\n");
+    expect(parseCargoBenchJson(output)).toEqual([1_000_000]);
+  });
+
   it("converts cargo bench ns estimates to a ms BenchmarkDistribution via PlainExecutor", async () => {
     const cmd = `node -e "console.log(JSON.stringify({mean:{estimate:1000000}}));console.log(JSON.stringify({mean:{estimate:3000000}}))"`;
     const collector = new RustCargoBenchCollector(cmd);
