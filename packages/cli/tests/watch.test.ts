@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { matchesGlob } from "../../core/src/index.js";
 import { saveSession } from "../src/engine.js";
-import { runWatchCommand } from "../src/commands/watch.js";
+import { deriveWatchRoot, runWatchCommand } from "../src/commands/watch.js";
 
 const tempDirs: string[] = [];
 
@@ -70,6 +70,15 @@ describe("watch glob matching", () => {
     expect(matchesGlob("src/*.{ts,tsx}", "src/a.ts")).toBe(true);
     expect(matchesGlob("src/*.{ts,tsx}", "src/b.tsx")).toBe(true);
     expect(matchesGlob("src/*.{ts,tsx}", "src/c.js")).toBe(false);
+  });
+  it("derives static watch roots for leading wildcard and brace globs", () => {
+    expect(deriveWatchRoot("**/*.ts")).toBe(".");
+    expect(deriveWatchRoot("**/*.go")).toBe(".");
+    expect(deriveWatchRoot("{src,test}/**/*.ts")).toBe(".");
+    expect(deriveWatchRoot("./src/**/*.ts")).toBe("src");
+    expect(deriveWatchRoot("src/api/**/*.ts")).toBe("src/api");
+    expect(deriveWatchRoot("src/index.ts")).toBe("src");
+    expect(deriveWatchRoot("index.ts")).toBe(".");
   });
 });
 
@@ -158,5 +167,80 @@ describe("runWatchCommand", () => {
     const dir = makeTempDir("perfgym-watch-missing-");
     writeBasicConfig(dir);
     expect(() => runWatchCommand({ cwd: dir })).toThrow(/watch root does not exist/);
+  });
+
+  it("watches cwd for leading **/*.ts globs without throwing ENOENT", async () => {
+    const dir = makeTempDir("perfgym-watch-rootglob-");
+    writeFileSync(
+      join(dir, ".perfgym.yaml"),
+      `version: "1.0"
+target:
+  name: "watch-rootglob"
+  language: "typescript"
+  files: ["**/*.ts"]
+invariants:
+  command: 'node -e "process.exit(0)"'
+  timeout_ms: 10000
+metrics:
+  - name: "latency"
+    command: 'node -e "console.log(80)"'
+    goal: "minimize"
+    weight: 1
+    unit: "ms"
+`,
+      "utf8",
+    );
+    const events: string[] = [];
+    const watcher = runWatchCommand({
+      cwd: dir,
+      debounceMs: 25,
+      onEvent: (msg) => events.push(msg),
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 80));
+      writeFileSync(join(dir, "main.ts"), "export const ok = 1;\n", "utf8");
+      const msg = await waitForEvent(events);
+      expect(msg).toBe("invariants: pass");
+    } finally {
+      watcher.stop();
+    }
+  });
+
+  it("matches events for ./-prefixed globs", async () => {
+    const dir = makeTempDir("perfgym-watch-dotprefix-");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(
+      join(dir, ".perfgym.yaml"),
+      `version: "1.0"
+target:
+  name: "watch-dotprefix"
+  language: "typescript"
+  files: ["./src/**/*.ts"]
+invariants:
+  command: 'node -e "process.exit(0)"'
+  timeout_ms: 10000
+metrics:
+  - name: "latency"
+    command: 'node -e "console.log(80)"'
+    goal: "minimize"
+    weight: 1
+    unit: "ms"
+`,
+      "utf8",
+    );
+    const events: string[] = [];
+    const watcher = runWatchCommand({
+      cwd: dir,
+      debounceMs: 25,
+      onEvent: (msg) => events.push(msg),
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 80));
+      writeFileSync(join(dir, "src", "foo.ts"), "export const ok = 2;\n", "utf8");
+      const msg = await waitForEvent(events);
+      expect(msg).toBe("invariants: pass");
+    } finally {
+      watcher.stop();
+    }
   });
 });

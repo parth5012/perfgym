@@ -264,10 +264,10 @@ export interface PerfGymConfig {
     pruneBranches?: boolean;
   };
   /**
-   * Component-level budgets (Map 15). Evaluated by `perfgym component
-   * --metrics <file>`, which reports pass/fail and the fitness penalty;
-   * automatic capture during `step` still needs the Playwright React
-   * Profiler driver.
+   * Component-level budgets (Map 15, #94). Evaluated by `perfgym component
+   * --metrics <file>` or `EvaluationPipeline.evaluateStep({ componentMetrics })`.
+   * The Playwright `ReactProfilerCollector` lives in `@perfgym/adapter-web`;
+   * CLI `step`/`run` do not yet auto-invoke it.
    */
   components?: Array<{
     name: string;

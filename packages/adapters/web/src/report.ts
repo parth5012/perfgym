@@ -76,8 +76,8 @@ export function renderTrendReportHtml(
     const p99Line = scaled.map((p) => `${p.x.toFixed(1)},${p.y99.toFixed(1)}`).join(" ");
     const circles = scaled
       .flatMap((p) => [
-        `<circle cx="${p.x.toFixed(1)}" cy="${p.y50.toFixed(1)}" r="3" fill="#2563eb"><title>Step ${p.step} p50: ${p.p50} ${unit}</title></circle>`,
-        `<circle cx="${p.x.toFixed(1)}" cy="${p.y99.toFixed(1)}" r="3" fill="#dc2626"><title>Step ${p.step} p99: ${p.p99} ${unit}</title></circle>`,
+        `<circle cx="${p.x.toFixed(1)}" cy="${p.y50.toFixed(1)}" r="3" fill="#2563eb"><title>Step ${p.step} p50: ${p.p50.toFixed(2)} ${unit}</title></circle>`,
+        `<circle cx="${p.x.toFixed(1)}" cy="${p.y99.toFixed(1)}" r="3" fill="#dc2626"><title>Step ${p.step} p99: ${p.p99.toFixed(2)} ${unit}</title></circle>`,
       ])
       .join("\n      ");
 

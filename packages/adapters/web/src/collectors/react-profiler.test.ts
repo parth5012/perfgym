@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -33,6 +33,14 @@ describe("ReactProfilerCollector", () => {
   it("requires options.url when playwright is installed", async () => {
     const collector = new ReactProfilerCollector();
     await expect(collector.collect()).rejects.toThrow("options.url");
+  });
+
+  it("throws when captured entries have no finite renderDurationMs values", async () => {
+    const collector = new ReactProfilerCollector({ metric: "render_duration_ms" });
+    vi.spyOn(collector, "collectComponentMetrics").mockResolvedValue([
+      { name: "Broken", renderDurationMs: Number.NaN, phase: "mount", wastedRenders: 0 },
+    ]);
+    await expect(collector.collect()).rejects.toThrow("no finite renderDurationMs");
   });
 
   it("feeds componentPenalty into computeFitnessVerdict", () => {

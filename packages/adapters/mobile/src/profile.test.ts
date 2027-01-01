@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AstLinterEngine } from "../../../linter/src/index.js";
 import { COMPOSE_LINT_RULES, detectMobileProfile } from "./profile.js";
-import { parseLayoutTime } from "./collectors/index.js";
+import {
+  ComposeRecompositionCollector,
+  parseDexSize,
+  parseLayoutTime,
+  parseRecompositionCount,
+} from "./collectors/index.js";
 
 describe("detectMobileProfile", () => {
   it("exposes the Gradle invariant, three metrics, and Compose lint presets", () => {
@@ -46,6 +51,9 @@ fun BadCard(items: MutableList<String>) {
       writeFileSync(
         goodFile,
         `
+class MyViewModel {
+  val state = mutableStateOf(0)
+}
 class GoodState {
   val count = 0
   init { var initLocal = 0 }
@@ -94,5 +102,27 @@ describe("layout time parser", () => {
     expect(parseLayoutTime("Layout took 8 ms")).toBe(8);
     expect(parseLayoutTime("nothing here")).toBe(0);
     expect(parseLayoutTime("layout unavailable\nbenchmark took 250 ms")).toBe(0);
+  });
+});
+
+describe("compose and dex parsers", () => {
+  it("parses recomposition_count including 0 and returns null when missing", async () => {
+    expect(parseRecompositionCount("recomposition_count: 0")).toBe(0);
+    expect(parseRecompositionCount("recomposition_count: 5")).toBe(5);
+    expect(parseRecompositionCount("recompositions=3")).toBe(3);
+    expect(parseRecompositionCount("nothing here")).toBeNull();
+
+    const zeroCollector = new ComposeRecompositionCollector(`node -e "console.log('recomposition_count: 0')"`);
+    const result = await zeroCollector.collect();
+    expect(result.name).toBe("recomposition_count");
+    expect(result.value).toBe(0);
+  });
+
+  it("prefers explicit dex_size_bytes over generic bytes lines and returns null when missing", () => {
+    expect(parseDexSize("dex_size_bytes: 1234")).toBe(1234);
+    expect(parseDexSize("classes.dex 999 bytes\ndex 2 files\ndex: 777\ndex_size_bytes: 1234")).toBe(1234);
+    expect(parseDexSize("header: 999 bytes\ndex: 512")).toBe(512);
+    expect(parseDexSize("classes.dex 4096 bytes")).toBe(4096);
+    expect(parseDexSize("nothing here")).toBeNull();
   });
 });
