@@ -130,7 +130,10 @@ metrics:
     }));
 
     expect(res.stoppedReason).toBe("budget-exhausted");
-    expect(res.totalIterations).toBe(2);
+    // Iteration 1 was evaluated; iteration 2 crossed the cap and broke immediately before evaluation.
+    expect(res.totalIterations).toBe(1);
+    expect(stubDriver.complete).toHaveBeenCalledTimes(2);
+    expect(res.totalTokens).toBe(2000);
   });
 
   it("stops with budget-exhausted when cost cap is reached", async () => {
@@ -158,7 +161,10 @@ metrics:
     }));
 
     expect(res.stoppedReason).toBe("budget-exhausted");
-    expect(res.totalIterations).toBe(2);
+    // Iteration 1 was evaluated; iteration 2 crossed the cap and broke immediately before evaluation.
+    expect(res.totalIterations).toBe(1);
+    expect(stubDriver.complete).toHaveBeenCalledTimes(2);
+    expect(res.totalCostUsd).toBeCloseTo(0.1, 4);
   });
 
   it("stops with llm-gave-up when model returns 2 consecutive empty mutation arrays", async () => {
@@ -249,5 +255,57 @@ llm:
 
     // cli driver ran the custom command and gave up (mutations: [])
     expect(res.stoppedReason).toBe("llm-gave-up");
+  });
+
+  it("uses agent_budget.max_iterations when options.maxIterations is omitted", async () => {
+    const budgetYaml = `
+version: "1.0"
+target:
+  name: "llm-test"
+  language: "typescript"
+  files: ["src/index.ts"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+agent_budget:
+  max_iterations: 2
+metrics:
+  - name: "latency"
+    command: "node -e 'const fs = require(\\"fs\\"); const txt = fs.readFileSync(\\"src/index.ts\\", \\"utf8\\"); const m = txt.match(/value: (\\\\d+)/); console.log(JSON.stringify({ value: m ? parseInt(m[1]) : 100 }));'"
+    goal: "minimize"
+    weight: 1
+    unit: "ms"
+`;
+    fs.writeFileSync(path.join(testDir, ".perfgym.yaml"), budgetYaml, "utf8");
+    execFileSync("git", ["add", ".perfgym.yaml"], { cwd: testDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "agent budget config"], { cwd: testDir, stdio: "ignore" });
+
+    let call = 0;
+    const stubDriver: LlmDriver = {
+      name: "stub",
+      complete: vi.fn().mockImplementation(async (): Promise<LlmResult> => {
+        call++;
+        const val = 100 - call * 10;
+        return {
+          mutations: [
+            {
+              path: "src/index.ts",
+              content: `// value: ${val}\nexport let v = ${val};\n`,
+              rationale: "budget fallback test",
+            },
+          ],
+          usage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
+        };
+      }),
+    };
+
+    const res = await Effect.runPromise(
+      runOptimizationLoop({
+        cwd: testDir,
+        llmDriver: stubDriver,
+        samples: 1,
+      }),
+    );
+    expect(res.totalIterations).toBe(2);
+    expect(res.stoppedReason).toBe("max-iterations");
   });
 });

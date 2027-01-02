@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -202,5 +202,76 @@ describe("NodePermissionExecutor & Backend Auto-Resolution", () => {
     // Command substitutions inside double quotes fall back to plain
     const substitution = await executor.exec('node -e "console.log(\\"$(echo test)\\")"');
     expect(substitution.backend).toBe("plain");
+  });
+
+  it("warns when using plain/none or falling back from unavailable explicit backend", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      resolveCommandExecutor({ backend: "plain" });
+      resolveCommandExecutor({ backend: "none" });
+      resolveCommandExecutor({ backend: "mxc", probes: { probeMxc: () => false } });
+      resolveCommandExecutor({ backend: "bwrap", probes: { probeBwrap: () => false } });
+      resolveCommandExecutor({
+        backend: "node-permission",
+        probes: { probeNodePermission: () => false },
+      });
+
+      expect(warnSpy).toHaveBeenCalledTimes(5);
+      expect(warnSpy.mock.calls[0]?.[0]).toMatch(/'plain'.*PlainExecutor/);
+      expect(warnSpy.mock.calls[1]?.[0]).toMatch(/'none'.*PlainExecutor/);
+      expect(warnSpy.mock.calls[2]?.[0]).toMatch(/'mxc'.*unavailable.*PlainExecutor/);
+      expect(warnSpy.mock.calls[3]?.[0]).toMatch(/'bwrap'.*unavailable.*PlainExecutor/);
+      expect(warnSpy.mock.calls[4]?.[0]).toMatch(/'node-permission'.*unavailable.*PlainExecutor/);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not cache explicit probes, and memoizes default capability probes per process", async () => {
+    let flip = true;
+    const probeMxc = vi.fn(() => {
+      const current = flip;
+      flip = false;
+      return current;
+    });
+    expect(resolveCommandExecutor({ backend: "mxc", probes: { probeMxc } }).backend).toBe("mxc");
+    expect(resolveCommandExecutor({ backend: "mxc", probes: { probeMxc } }).backend).toBe("plain");
+    expect(probeMxc).toHaveBeenCalledTimes(2);
+
+    vi.resetModules();
+    const mockProbeMxc = vi.fn(() => false);
+    const mockProbeBwrap = vi.fn(() => false);
+    const mockProbeNode = vi.fn(() => true);
+    vi.doMock("./mxc.js", () => ({
+      MxcExecutor: class {
+        readonly backend = "mxc";
+      },
+      probeMxc: mockProbeMxc,
+    }));
+    vi.doMock("./bwrap.js", () => ({
+      BwrapExecutor: class {
+        readonly backend = "bwrap";
+      },
+      probeBwrap: mockProbeBwrap,
+    }));
+    vi.doMock("./node-permission.js", () => ({
+      NodePermissionExecutor: class {
+        readonly backend = "node-permission";
+      },
+      probeNodePermission: mockProbeNode,
+    }));
+    try {
+      const mod = await import("./resolve.js");
+      expect(mod.resolveCommandExecutor().backend).toBe("node-permission");
+      expect(mod.resolveCommandExecutor().backend).toBe("node-permission");
+      expect(mockProbeMxc).toHaveBeenCalledTimes(1);
+      expect(mockProbeBwrap).toHaveBeenCalledTimes(1);
+      expect(mockProbeNode).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("./mxc.js");
+      vi.doUnmock("./bwrap.js");
+      vi.doUnmock("./node-permission.js");
+      vi.resetModules();
+    }
   });
 });

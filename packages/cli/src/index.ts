@@ -151,6 +151,49 @@ const fail = (formatter: OutputFormatter, options: OutputOptions, error: unknown
   process.exitCode = exitCodeForError(error);
 };
 
+class InvalidOptionError extends Error {
+  readonly flag: string;
+  readonly rawValue: string;
+
+  constructor(flag: string, rawValue: string, expected: string) {
+    super(`Invalid value "${rawValue}" for ${flag} — expected ${expected}.`);
+    this.name = "InvalidOptionError";
+    this.flag = flag;
+    this.rawValue = rawValue;
+  }
+}
+
+const parsePositiveIntOption = (flag: string, raw: string): number => {
+  const trimmed = raw.trim();
+  if (!/^[1-9][0-9]*$/.test(trimmed)) {
+    throw new InvalidOptionError(flag, raw, "a positive integer");
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new InvalidOptionError(flag, raw, "a positive integer");
+  }
+  return value;
+};
+
+const parseNonNegativeFloatOption = (flag: string, raw: string): number => {
+  const trimmed = raw.trim();
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+    throw new InvalidOptionError(flag, raw, "a non-negative finite number");
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new InvalidOptionError(flag, raw, "a non-negative finite number");
+  }
+  return value;
+};
+
+const parseBooleanOption = (flag: string, raw: string): boolean => {
+  const lowered = raw.trim().toLowerCase();
+  if (lowered === "true") return true;
+  if (lowered === "false") return false;
+  throw new InvalidOptionError(flag, raw, '"true" or "false"');
+};
+
 const resolveFormatter = (options: OutputOptions): OutputFormatter =>
   createFormatter(resolveFormat(options.format));
 
@@ -265,7 +308,13 @@ program
       return;
     }
 
-    const samples = parseInt(options.samples, 10) || 5;
+    let samples: number;
+    try {
+      samples = parsePositiveIntOption("--samples", options.samples);
+    } catch (error: unknown) {
+      fail(formatter, options, error);
+      return;
+    }
     applyColorPolicy(formatter, options);
     if (formatter.format === "markdown") {
       write(render(formatter, "📊 Measuring baseline performance & invariant tests...", options));
@@ -371,8 +420,15 @@ program
         return;
       }
 
-      const samples = parseInt(options.samples, 10) || 5;
-      const minDelta = parseFloat(options.minDelta) || 2.5;
+      let samples: number;
+      let minDelta: number;
+      try {
+        samples = parsePositiveIntOption("--samples", options.samples);
+        minDelta = parseNonNegativeFloatOption("--min-delta", options.minDelta);
+      } catch (error: unknown) {
+        fail(formatter, options, error);
+        return;
+      }
       applyColorPolicy(formatter, options);
 
       try {
@@ -417,7 +473,10 @@ program
 program
   .command("run")
   .description("Execute autonomous hill-climbing optimization loop in an isolated sandbox worktree")
-  .option("-i, --iterations <number>", "Maximum number of optimization iterations", "15")
+  .option(
+    "-i, --iterations <number>",
+    "Maximum number of optimization iterations (defaults to agent_budget.max_iterations or 15)",
+  )
   .option("-t, --target-branch <branch>", "Target branch to promote winning commits to", "main")
   .option("--driver <api|cli>", "Mutation generator driver: api or cli")
   .option("--provider <provider>", "LLM provider for api driver (e.g. openai, anthropic, google)")
@@ -433,7 +492,7 @@ program
   .action(
     async (
       options: {
-        iterations: string;
+        iterations?: string;
         targetBranch: string;
         driver?: string;
         provider?: string;
@@ -454,8 +513,18 @@ program
         return;
       }
 
-      const iterations = parseInt(options.iterations, 10) || 15;
-      const samples = parseInt(options.samples, 10) || 5;
+      let iterations: number | undefined;
+      let samples: number;
+      try {
+        iterations =
+          options.iterations !== undefined
+            ? parsePositiveIntOption("--iterations", options.iterations)
+            : undefined;
+        samples = parsePositiveIntOption("--samples", options.samples);
+      } catch (error: unknown) {
+        fail(formatter, options, error);
+        return;
+      }
       const maxCostUsd = options.maxCostUsd !== undefined && !Number.isNaN(parseFloat(options.maxCostUsd))
         ? parseFloat(options.maxCostUsd)
         : undefined;
@@ -474,7 +543,7 @@ program
       // resolving. An interrupted run exits 130.
       const outcome = await runEffect(
         runOptimizationLoop({
-          maxIterations: iterations,
+          ...(iterations !== undefined ? { maxIterations: iterations } : {}),
           targetBranch: options.targetBranch,
           driver: options.driver,
           provider: options.provider,
@@ -683,7 +752,13 @@ program
       return;
     }
 
-    const samples = parseInt(options.samples, 10) || 5;
+    let samples: number;
+    try {
+      samples = parsePositiveIntOption("--samples", options.samples);
+    } catch (error: unknown) {
+      fail(formatter, options, error);
+      return;
+    }
     await runLifecycle(formatter, options, (format) =>
       runBenchmarkCommand({
         format,
@@ -1030,8 +1105,23 @@ rulesCommand
       } & OutputOptions,
     ) => {
       const parsedPenalty = options.penalty !== undefined ? Number(options.penalty) : undefined;
-      const parsedEnabled =
-        options.enabled === undefined ? undefined : options.enabled === "true";
+      let parsedEnabled: boolean | undefined;
+      try {
+        parsedEnabled =
+          options.enabled === undefined
+            ? undefined
+            : parseBooleanOption("--enabled", options.enabled);
+      } catch (error: unknown) {
+        let formatter: OutputFormatter;
+        try {
+          formatter = resolveFormatter(options);
+        } catch (fmtError: unknown) {
+          fail(resolveFormatter({}), options, fmtError);
+          return;
+        }
+        fail(formatter, options, error);
+        return;
+      }
       await withRulesAction(options, (format) =>
         runRulesOverrideCommand({
           id,
@@ -1108,7 +1198,13 @@ program
       const res = runComponentCommand({ metricsPath: options.metrics });
       if (!res.passed) process.exitCode = 1;
       if (formatter.format === "json") {
-        write(JSON.stringify({ markdown: res.markdown, passed: res.passed, penalty: res.penalty }, null, 2));
+        write(
+          JSON.stringify(
+            stripAnsiDeep({ markdown: res.markdown, passed: res.passed, penalty: res.penalty }),
+            null,
+            2,
+          ),
+        );
       } else {
         write(render(formatter, res.markdown, options));
       }
@@ -1143,7 +1239,13 @@ program
     try {
       const res = await runCiCommand();
       if (formatter.format === "json") {
-        write(JSON.stringify({ passed: res.passed, exitCode: res.exitCode, markdown: res.markdown }, null, 2));
+        write(
+          JSON.stringify(
+            stripAnsiDeep({ passed: res.passed, exitCode: res.exitCode, markdown: res.markdown }),
+            null,
+            2,
+          ),
+        );
       } else {
         write(render(formatter, res.markdown, options));
       }

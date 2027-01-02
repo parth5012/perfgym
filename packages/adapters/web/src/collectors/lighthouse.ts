@@ -19,7 +19,10 @@ export function parseLighthouseScores(output: string): LighthouseScores {
       bestPractices: toCount(cats["best-practices"]),
       seo: toCount(cats.seo),
     };
-  } catch {
+  } catch (err) {
+    if (output.includes('"categories"')) {
+      throw new Error(`lighthouse output unparseable: ${(err as Error).message}`, { cause: err });
+    }
     return { performance: 0, accessibility: 0, bestPractices: 0, seo: 0 };
   }
 }
@@ -34,7 +37,7 @@ export class LighthouseCollector implements MetricCollector {
     const { stdout, stderr } = await execOrThrow(this.executor, this.command, { timeoutMs: 60000 });
     const raw = stdout || stderr;
     const scores = parseLighthouseScores(raw);
-    if (!raw.includes("\"categories\"")) throw new Error("lighthouse output unparseable");
+    if (!raw.includes('"categories"')) throw new Error("lighthouse output unparseable");
     return {
       name: "lighthouse_performance",
       value: scores.performance,

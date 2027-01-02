@@ -618,4 +618,35 @@ metrics:
       fs.rmSync(overrideDir, { recursive: true, force: true });
     }
   });
+
+  it("normaliseSandbox preserves explicit 'plain' backend instead of coercing to 'auto'", () => {
+    const dir = makeDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, ".perfgym.yaml"),
+        `
+version: "1.0"
+target:
+  name: "plain-backend"
+  language: "typescript"
+  files: ["src/**/*"]
+invariants:
+  command: "node -e 'process.exit(0)'"
+metrics:
+  - name: "latency"
+    command: "echo 42"
+    goal: "minimize"
+    weight: 1
+sandbox:
+  command_backend: "plain"
+`,
+        "utf8",
+      );
+      const config = loadConfig(dir);
+      expect(config.sandbox?.commandBackend).toBe("plain");
+      expect(config.sandbox?.command_backend).toBe("plain");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

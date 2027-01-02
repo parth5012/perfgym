@@ -258,4 +258,122 @@ describe("PerfGym MCP perfgym_rules_* tools (#136)", () => {
     expect(yaml).toContain("penalty: 42");
     expect(yaml).not.toContain("pattern: $_ as any");
   });
+
+  it("exposes yes on perfgym_rules_promote schema and requires yes:true (or dryRun:false) for to:'pack'", async () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const listRes = await server.handleJsonRpcRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+      params: {},
+    });
+    const tools = (
+      listRes.result as {
+        tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
+      }
+    ).tools;
+    const promoteTool = tools.find((t) => t.name === "perfgym_rules_promote");
+    expect(promoteTool?.inputSchema.properties.yes).toBeDefined();
+
+    // Isolated fake PerfGym checkout so we never touch the real pack.
+    const checkout = fs.mkdtempSync(path.join(tmpdir(), "perfgym-mcp-pack-"));
+    try {
+      const packRel = path.join("packages", "linter", "src", "defaults", "rules.yaml");
+      const packPath = path.join(checkout, packRel);
+      const fixturesRoot = path.join(checkout, "packages", "linter", "tests", "fixtures");
+      const projDir = path.join(checkout, "project");
+      fs.mkdirSync(path.dirname(packPath), { recursive: true });
+      fs.copyFileSync(path.join(repoRoot, packRel), packPath);
+      fs.copyFileSync(path.join(repoRoot, "package.json"), path.join(checkout, "package.json"));
+      fs.mkdirSync(fixturesRoot, { recursive: true });
+      fs.mkdirSync(path.join(projDir, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(projDir, ".perfgym.yaml"),
+        [
+          'version: "1.0"',
+          "target:",
+          '  name: "pack-mcp"',
+          '  language: "typescript"',
+          '  files: ["src/**/*.ts"]',
+          "invariants:",
+          '  command: "node -e \'process.exit(0)\'"',
+          "metrics:",
+          '  - name: "latency"',
+          '    command: "node -e \'console.log(1)\'"',
+          '    goal: "minimize"',
+          "    weight: 1",
+          "rules: []",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(projDir, "src", "app.ts"),
+        "export function run() { badPackApi(); }\nfunction badPackApi() {}\n",
+        "utf8",
+      );
+
+      const packServer = new PerfGymMcpServer({ cwd: projDir });
+      const callPack = async (name: string, args: Record<string, unknown>) => {
+        const res = await packServer.handleJsonRpcRequest({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name, arguments: args },
+        });
+        return res.result as { content: Array<{ text: string }>; isError?: boolean };
+      };
+
+      const added = await callPack("perfgym_rules_add", {
+        id: "no-bad-pack-api",
+        pattern: "badPackApi($$$)",
+        message: "Avoid badPackApi",
+        bad: "badPackApi();",
+        good: "goodPackApi();",
+        dryRun: false,
+      });
+      expect(added.isError).not.toBe(true);
+
+      const originalPack = fs.readFileSync(packPath, "utf8");
+
+      // Default (neither yes nor dryRun) -> preview only, nothing written.
+      const defaultPreview = await callPack("perfgym_rules_promote", {
+        id: "no-bad-pack-api",
+        to: "pack",
+      });
+      expect(defaultPreview.isError).not.toBe(true);
+      expect(JSON.parse(defaultPreview.content[0]!.text)).toMatchObject({
+        status: "preview",
+        dryRun: true,
+      });
+      expect(fs.readFileSync(packPath, "utf8")).toBe(originalPack);
+
+      // dryRun: true + yes: true -> validation error, nothing written.
+      const conflict = await callPack("perfgym_rules_promote", {
+        id: "no-bad-pack-api",
+        to: "pack",
+        dryRun: true,
+        yes: true,
+      });
+      expect(conflict.isError).toBe(true);
+      expect(JSON.parse(conflict.content[0]!.text).error.kind).toBe("RuleValidationError");
+      expect(fs.readFileSync(packPath, "utf8")).toBe(originalPack);
+
+      // yes: true -> writes into the pack checkout.
+      const promoted = await callPack("perfgym_rules_promote", {
+        id: "no-bad-pack-api",
+        to: "pack",
+        yes: true,
+      });
+      expect(promoted.isError).not.toBe(true);
+      expect(JSON.parse(promoted.content[0]!.text)).toMatchObject({
+        status: "promoted",
+        dryRun: false,
+      });
+      expect(fs.readFileSync(packPath, "utf8")).toContain("id: no-bad-pack-api");
+      expect(fs.existsSync(path.join(fixturesRoot, "no-bad-pack-api", "bad.ts"))).toBe(true);
+    } finally {
+      fs.rmSync(checkout, { recursive: true, force: true });
+    }
+  });
 });
