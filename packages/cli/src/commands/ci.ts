@@ -1,5 +1,10 @@
 import { loadConfig, loadSession } from "../engine.js";
-import { resolveTimerStampRequirement, runBenchmark, runInvariantGate } from "../../../core/src/index.js";
+import {
+  resolveCommandExecutor,
+  resolveTimerStampRequirement,
+  runBenchmark,
+  runInvariantGate,
+} from "../../../core/src/index.js";
 import { Effect } from "effect";
 
 export interface CiResult {
@@ -12,11 +17,18 @@ export async function runCiCommand(): Promise<CiResult> {
   const config = loadConfig();
   const session = loadSession();
   const baseline = session?.baselineMetrics ?? {};
+  const executor = resolveCommandExecutor({
+    backend: config.sandbox?.commandBackend ?? config.sandbox?.command_backend,
+  });
   let invariantPassed: boolean;
   let invariantOutput: string;
   try {
     const res = await Effect.runPromise(
-      runInvariantGate({ command: config.invariants.command, timeoutMs: config.invariants.timeoutMs ?? 10000 }),
+      runInvariantGate({
+        command: config.invariants.command,
+        timeoutMs: config.invariants.timeoutMs ?? 10000,
+        executor,
+      }),
     );
     invariantPassed = res.passed;
     invariantOutput = res.output;
@@ -53,6 +65,7 @@ export async function runCiCommand(): Promise<CiResult> {
             ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
             ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
             ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
+            executor,
           }),
         );
         const current = dist.p50;

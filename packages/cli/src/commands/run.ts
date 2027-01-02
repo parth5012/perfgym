@@ -304,7 +304,6 @@ export function runOptimizationLoop(
 ): Effect.Effect<RunLoopResult, unknown, never> {
   return Effect.gen(function* () {
     const cwd = options.cwd ?? process.cwd();
-    const maxIterations = options.maxIterations ?? 15;
     const targetBranch = options.targetBranch ?? "main";
     const plateauThreshold = options.plateauThreshold ?? 3;
     const samples = options.samples ?? 5;
@@ -317,6 +316,15 @@ export function runOptimizationLoop(
     };
 
     const config = loadConfig(cwd);
+    const configuredMaxIterations =
+      config.agentBudget?.maxIterations ?? config.agentBudget?.max_iterations;
+    const validConfigMaxIterations =
+      typeof configuredMaxIterations === "number" &&
+      Number.isInteger(configuredMaxIterations) &&
+      configuredMaxIterations > 0
+        ? configuredMaxIterations
+        : undefined;
+    const maxIterations = options.maxIterations ?? validConfigMaxIterations ?? 15;
     let loadedState = loadSession(cwd);
 
     // Resolve driver configuration with precedence: CLI flag > .perfgym.yaml > default
@@ -612,9 +620,11 @@ export function runOptimizationLoop(
             if (maxTokens !== undefined && cumulativeTokens >= maxTokens) {
               stoppedReason = "budget-exhausted";
               log(chalk.yellow(`  Token budget exhausted (${cumulativeTokens} >= ${maxTokens}). Stopping.`));
+              break;
             } else if (maxCostUsd !== undefined && cumulativeCostUsd !== null && cumulativeCostUsd >= maxCostUsd) {
               stoppedReason = "budget-exhausted";
               log(chalk.yellow(`  Cost budget exhausted ($${cumulativeCostUsd.toFixed(4)} >= $${maxCostUsd}). Stopping.`));
+              break;
             }
 
             // Check if LLM call failed or skipped
@@ -753,11 +763,6 @@ export function runOptimizationLoop(
           if (rolledBack && consecutiveRejections >= plateauThreshold) {
             stoppedReason = "plateau";
             log(chalk.yellow(`\n⚠ Plateau threshold reached (${plateauThreshold} non-improving steps). Auto-terminating.`));
-            break;
-          }
-
-          // 4. Check budget caps at end of iteration
-          if (stoppedReason === "budget-exhausted") {
             break;
           }
         }

@@ -7,7 +7,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import {
   type BenchmarkDistribution,
   type InvariantResult,
@@ -19,6 +19,8 @@ import {
   type WorkspaceDriver,
   type SessionLockState,
   type NegativeMemoryEntry,
+  BenchmarkExecutionError,
+  InvariantFailureError,
   deserializeSessionState,
   serializeSessionState,
   ConfigError,
@@ -622,113 +624,164 @@ export class McpServerCoordinator {
     // — two independent `baseline-${Date.now()}` evaluations could differ,
     // mismatching the lock metadata's runId against the live session's.
     const runId = options.runId ?? `baseline-${Date.now()}`;
+    let acquiredLock = false;
     if (!this.sandbox.isLocked()) {
       await Effect.runPromise(this.sandbox.acquire(runId, "main"));
-    }
-    // CR3: the live session does NOT begin here. A state file written before
-    // the invariant gate and benchmarks would survive their failure as a fake
-    // "initialized" session (undoing #46's B1 guarantee). The live run begins
-    // after `saveSession` has written the REAL baseline below.
-
-    // F2: capture the baseline commit reference under lock, BEFORE any step
-    // work. `handleRollback` with no accepted steps restores exactly this
-    // commit instead of a blind "HEAD" reset.
-    const baselineCommit = this.captureBaselineCommit();
-
-    // 1. Run invariant gate
-    const invariantExit = await Effect.runPromiseExit(
-      runInvariantGate({
-        command: this.config.invariants.command,
-        cwd,
-        timeoutMs: this.config.invariants.timeoutMs,
-      })
-    );
-
-    if (Exit.isFailure(invariantExit)) {
-      throw new Error(`Invariant gate failed during baseline: ${invariantExit.cause}`);
+      acquiredLock = true;
     }
 
-    const invariantRes = invariantExit.value;
-    if (!invariantRes.passed) {
-      throw new Error(`Invariant gate failed during baseline: ${invariantRes.output}`);
-    }
+    try {
+      // CR3: the live session does NOT begin here. A state file written before
+      // the invariant gate and benchmarks would survive their failure as a fake
+      // "initialized" session (undoing #46's B1 guarantee). The live run begins
+      // after `saveSession` has written the REAL baseline below.
 
-    // 2. Measure baseline benchmark distributions
-    const baselineMetrics: Record<string, number> = {};
-    const baselineDistributions: Record<string, BenchmarkDistribution> = {};
+      // F2: capture the baseline commit reference under lock, BEFORE any step
+      // work. `handleRollback` with no accepted steps restores exactly this
+      // commit instead of a blind "HEAD" reset.
+      const baselineCommit = this.captureBaselineCommit();
 
-    for (const metric of this.config.metrics) {
-      const requireTimerStamp = resolveTimerStampRequirement(
-        this.config.benchmark?.timerStamps,
-        metric.requireTimerStamp
-      );
-      const benchExit = await Effect.runPromiseExit(
-        runBenchmark({
-          command: metric.command,
+      // 1. Run invariant gate
+      const invariantExit = await Effect.runPromiseExit(
+        runInvariantGate({
+          command: this.config.invariants.command,
           cwd,
-          samples,
-          warmup: this.config.benchmark?.warmupIterations,
-          unit: metric.unit ?? "count",
-          ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
-          // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
-          ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
-          ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
+          timeoutMs: this.config.invariants.timeoutMs,
+          executor: this.executor,
         })
       );
 
-      if (Exit.isFailure(benchExit)) {
-        throw new Error(`Benchmark '${metric.name}' failed during baseline: ${benchExit.cause}`);
+      if (Exit.isFailure(invariantExit)) {
+        const failure = Cause.findErrorOption(invariantExit.cause);
+        if (Option.isSome(failure) && failure.value instanceof InvariantFailureError) {
+          const e = failure.value;
+          throw new InvariantFailureError({
+            command: e.command,
+            exitCode: e.exitCode,
+            stdout: e.stdout,
+            stderr: e.stderr,
+            retriesUsed: e.retriesUsed,
+            ...(e.blocked !== undefined ? { blocked: e.blocked } : {}),
+            ...(e.deniedCapability !== undefined ? { deniedCapability: e.deniedCapability } : {}),
+            ...(e.backend !== undefined ? { backend: e.backend } : {}),
+            message: `Invariant gate failed during baseline: ${e.message}`,
+          });
+        }
+        throw new Error(`Invariant gate failed during baseline: ${invariantExit.cause}`);
       }
 
-      const dist = benchExit.value;
-      baselineDistributions[metric.name] = dist;
-      baselineMetrics[metric.name] = dist.p50;
+      const invariantRes = invariantExit.value;
+      if (!invariantRes.passed) {
+        throw new InvariantFailureError({
+          command: this.config.invariants.command,
+          exitCode: 1,
+          stdout: invariantRes.output,
+          stderr: "",
+          retriesUsed: invariantRes.retriesUsed ?? 0,
+          ...(invariantRes.blocked !== undefined ? { blocked: invariantRes.blocked } : {}),
+          ...(invariantRes.backend !== undefined ? { backend: invariantRes.backend } : {}),
+          message: `Invariant gate failed during baseline: ${invariantRes.output}`,
+        });
+      }
+
+      // 2. Measure baseline benchmark distributions
+      const baselineMetrics: Record<string, number> = {};
+      const baselineDistributions: Record<string, BenchmarkDistribution> = {};
+
+      for (const metric of this.config.metrics) {
+        const requireTimerStamp = resolveTimerStampRequirement(
+          this.config.benchmark?.timerStamps,
+          metric.requireTimerStamp
+        );
+        const benchExit = await Effect.runPromiseExit(
+          runBenchmark({
+            command: metric.command,
+            cwd,
+            samples,
+            warmup: this.config.benchmark?.warmupIterations,
+            unit: metric.unit ?? "count",
+            ...(metric.timeoutMs !== undefined ? { timeoutMs: metric.timeoutMs } : {}),
+            // Ticket #54 (FLAW-10): strict per-metric checksum opt-in.
+            ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
+            ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
+            executor: this.executor,
+          })
+        );
+
+        if (Exit.isFailure(benchExit)) {
+          const failure = Cause.findErrorOption(benchExit.cause);
+          if (Option.isSome(failure) && failure.value instanceof BenchmarkExecutionError) {
+            const e = failure.value;
+            throw new BenchmarkExecutionError({
+              command: e.command,
+              error: e.error,
+              ...(e.rawOutput !== undefined ? { rawOutput: e.rawOutput } : {}),
+              ...(e.blocked !== undefined ? { blocked: e.blocked } : {}),
+              ...(e.backend !== undefined ? { backend: e.backend } : {}),
+              message: `Benchmark '${metric.name}' failed during baseline: ${e.message}`,
+            });
+          }
+          throw new Error(`Benchmark '${metric.name}' failed during baseline: ${benchExit.cause}`);
+        }
+
+        const dist = benchExit.value;
+        baselineDistributions[metric.name] = dist;
+        baselineMetrics[metric.name] = dist.p50;
+      }
+
+      const state: CoordinatorState = {
+        version: this.config.version || "0.1.0",
+        initializedAt: Date.now(),
+        updatedAt: Date.now(),
+        targetName: this.config.target.name,
+        baselineMetrics,
+        baselineDistributions,
+        invariantsPassed: true,
+        bestFitnessScore: 0,
+        acceptedStepCount: 0,
+        totalStepCount: 0,
+        history: [],
+        currentMetrics: { ...baselineMetrics },
+        metricDeltas: Object.fromEntries(Object.keys(baselineMetrics).map((k) => [k, 0])),
+        baselineCommit,
+      };
+
+      // Capture baseline snapshot (step 0)
+      await this.captureSnapshot(0);
+
+      // CR3 (review of PR #83): the REAL baseline is durably saved FIRST — only
+      // then does the live session begin, so a failed invariant gate or
+      // benchmark can never leave a fabricated "initialized" session behind
+      // (the B1 guarantee of #46). The legacy snapshot carries no `session`
+      // key: the blob is owned exclusively by the live-session path below.
+      // The lock snapshot is reflective of the ALREADY-ACQUIRED lock (P2).
+      // CR4: the same `runId` that acquired the lock backs the live session.
+      saveSession(this.rootDir, legacyStateCopy(state));
+      const live = liveSessionFor(this.rootDir);
+      live.beginRun(runId, "main", this.serializeLock());
+      const primaryDistribution = baselineDistributions[this.config.metrics[0]?.name ?? ""];
+      if (primaryDistribution) {
+        live.setBaseline(primaryDistribution);
+      }
+      this.history = [];
+
+      return {
+        targetName: this.config.target.name,
+        invariantsPassed: true,
+        baselineMetrics,
+        distributions: baselineDistributions,
+        state,
+        commitHash: baselineCommit,
+      };
+    } catch (error) {
+      // Never leak the sandbox lock if baseline invariants/benchmarks/snapshot
+      // fail after this call acquired it. On success the lock stays held for
+      // the active coordinator session.
+      if (acquiredLock && this.sandbox.isLocked()) {
+        await Effect.runPromise(this.sandbox.release()).catch(() => {});
+      }
+      throw error;
     }
-
-    const state: CoordinatorState = {
-      version: this.config.version || "0.1.0",
-      initializedAt: Date.now(),
-      updatedAt: Date.now(),
-      targetName: this.config.target.name,
-      baselineMetrics,
-      baselineDistributions,
-      invariantsPassed: true,
-      bestFitnessScore: 0,
-      acceptedStepCount: 0,
-      totalStepCount: 0,
-      history: [],
-      currentMetrics: { ...baselineMetrics },
-      metricDeltas: Object.fromEntries(Object.keys(baselineMetrics).map((k) => [k, 0])),
-      baselineCommit,
-    };
-
-    // Capture baseline snapshot (step 0)
-    await this.captureSnapshot(0);
-
-    // CR3 (review of PR #83): the REAL baseline is durably saved FIRST — only
-    // then does the live session begin, so a failed invariant gate or
-    // benchmark can never leave a fabricated "initialized" session behind
-    // (the B1 guarantee of #46). The legacy snapshot carries no `session`
-    // key: the blob is owned exclusively by the live-session path below.
-    // The lock snapshot is reflective of the ALREADY-ACQUIRED lock (P2).
-    // CR4: the same `runId` that acquired the lock backs the live session.
-    saveSession(this.rootDir, legacyStateCopy(state));
-    const live = liveSessionFor(this.rootDir);
-    live.beginRun(runId, "main", this.serializeLock());
-    const primaryDistribution = baselineDistributions[this.config.metrics[0]?.name ?? ""];
-    if (primaryDistribution) {
-      live.setBaseline(primaryDistribution);
-    }
-    this.history = [];
-
-    return {
-      targetName: this.config.target.name,
-      invariantsPassed: true,
-      baselineMetrics,
-      distributions: baselineDistributions,
-      state,
-      commitHash: baselineCommit,
-    };
   }
 
   /**
@@ -983,6 +1036,7 @@ export class McpServerCoordinator {
         command,
         cwd,
         timeoutMs,
+        executor: this.executor,
       })
     );
 

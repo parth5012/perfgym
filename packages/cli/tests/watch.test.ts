@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { matchesGlob } from "../../core/src/index.js";
 import { saveSession } from "../src/engine.js";
-import { deriveWatchRoot, runWatchCommand } from "../src/commands/watch.js";
+import { dedupeWatchRoots, deriveWatchRoot, runWatchCommand } from "../src/commands/watch.js";
 
 const tempDirs: string[] = [];
 
@@ -79,6 +79,13 @@ describe("watch glob matching", () => {
     expect(deriveWatchRoot("src/api/**/*.ts")).toBe("src/api");
     expect(deriveWatchRoot("src/index.ts")).toBe("src");
     expect(deriveWatchRoot("index.ts")).toBe(".");
+  });
+  it("deduplicates overlapping watch roots without dropping sibling prefixes", () => {
+    expect(dedupeWatchRoots(["src", "src/api", "src/api/routes"])).toEqual(["src"]);
+    expect(dedupeWatchRoots(["src/api", "src"])).toEqual(["src"]);
+    expect(dedupeWatchRoots(["src", "src2", "src/api"])).toEqual(["src", "src2"]);
+    expect(dedupeWatchRoots(["src", ".", "lib/utils"])).toEqual(["."]);
+    expect(dedupeWatchRoots(["src/", "src"])).toEqual(["src"]);
   });
 });
 

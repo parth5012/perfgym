@@ -40,6 +40,27 @@ export function deriveWatchRoot(glob: string): string {
 }
 
 /**
+ * Drop watch roots already covered by a parent root (since `fs.watch` uses
+ * `{ recursive: true }`). Treats `"."` as the ancestor of every relative root.
+ */
+export function dedupeWatchRoots(roots: Iterable<string>): string[] {
+  const normalized = [
+    ...new Set([...roots].map((r) => r.replace(/\\/g, "/").replace(/\/+$/, "") || ".")),
+  ];
+  if (normalized.includes(".")) {
+    return ["."];
+  }
+  normalized.sort((a, b) => a.length - b.length || a.localeCompare(b));
+  const kept: string[] = [];
+  for (const root of normalized) {
+    if (!kept.some((parent) => root === parent || root.startsWith(`${parent}/`))) {
+      kept.push(root);
+    }
+  }
+  return kept;
+}
+
+/**
  * Watch target files and re-run evaluation on change (Map 15, #97).
  *
  * Shares internals with `step`/`baseline` (`EvaluationPipeline`,
@@ -159,7 +180,7 @@ export function runWatchCommand(options: WatchOptions = {}): { stop: () => void 
   };
 
   const matchFiles = files.map((f: string) => f.replace(/\\/g, "/").replace(/^\.\//, ""));
-  const roots = new Set(matchFiles.map((f: string) => deriveWatchRoot(f)));
+  const roots = dedupeWatchRoots(matchFiles.map((f: string) => deriveWatchRoot(f)));
   try {
     for (const root of roots) {
       const watchDir = path.resolve(cwd, root);

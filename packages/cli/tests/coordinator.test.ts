@@ -6,10 +6,14 @@ import { execFileSync } from "node:child_process";
 import { Effect } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 import {
+  BenchmarkExecutionError,
+  InvariantFailureError,
   InMemorySandboxDriver,
   GitSandboxCoordinator,
+  type CommandExecutor,
   type PerfGymConfig,
 } from "../../core/src/index.js";
+import { exitCodeForError } from "../src/engine.js";
 import {
   McpServerCoordinator,
   type BaselineOutcome,
@@ -1407,6 +1411,71 @@ describe("McpServerCoordinator live-session wiring (Ticket #48)", () => {
 
     const benchOutcome = await coordinator.handleBenchmark({ samples: 1 });
     expect(benchOutcome.currentValue).toBe(42);
+  });
+
+  it("handleBaseline releases sandbox lock and preserves typed errors on invariant or benchmark failure", async () => {
+    coordinator.updateConfig({
+      ...config,
+      invariants: { command: "node -e 'process.exit(1)'", timeoutMs: 5000 },
+    });
+    let invErr: unknown;
+    try {
+      await coordinator.handleBaseline({ samples: 1 });
+    } catch (err) {
+      invErr = err;
+    }
+    expect(invErr).toBeInstanceOf(InvariantFailureError);
+    expect(exitCodeForError(invErr)).toBe(5);
+    expect(sandbox.isLocked()).toBe(false);
+
+    coordinator.updateConfig({
+      ...config,
+      invariants: { command: "node -e 'process.exit(0)'", timeoutMs: 5000 },
+      metrics: [{ ...config.metrics[0]!, command: "node -e 'process.exit(1)'" }],
+    });
+    let benchErr: unknown;
+    try {
+      await coordinator.handleBaseline({ samples: 1 });
+    } catch (err) {
+      benchErr = err;
+    }
+    expect(benchErr).toBeInstanceOf(BenchmarkExecutionError);
+    expect(exitCodeForError(benchErr)).toBe(5);
+    expect(sandbox.isLocked()).toBe(false);
+  });
+
+  it("handleBaseline and handleTest forward the injected executor", async () => {
+    const execSpy = vi.fn<CommandExecutor["exec"]>().mockImplementation(async (cmd) => ({
+      code: 0,
+      stdout: cmd.includes("echo") ? "42\n" : "ok\n",
+      stderr: "",
+      durationMs: 1,
+      timedOut: false,
+      blocked: false,
+      backend: "plain",
+    }));
+    const spyExecutor: CommandExecutor = {
+      backend: "plain",
+      exec: execSpy,
+    };
+    const spyCoord = new McpServerCoordinator({
+      rootDir: testDir,
+      lockDir,
+      driver,
+      sandbox,
+      executor: spyExecutor,
+      config: {
+        ...config,
+        benchmark: { warmupIterations: 0 },
+        metrics: [{ ...config.metrics[0]!, command: "echo 42" }],
+      },
+    });
+
+    await spyCoord.handleTest();
+    expect(execSpy).toHaveBeenCalledTimes(1);
+
+    await spyCoord.handleBaseline({ samples: 1 });
+    expect(execSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 });
 

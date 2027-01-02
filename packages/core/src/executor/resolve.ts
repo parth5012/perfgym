@@ -38,15 +38,42 @@ export interface ResolveExecutorOptions {
   };
 }
 
+let cachedMxcAvailable: boolean | undefined;
+let cachedBwrapAvailable: boolean | undefined;
+let cachedNodePermissionAvailable: boolean | undefined;
+
+function memoProbeMxc(): boolean {
+  if (cachedMxcAvailable === undefined) {
+    cachedMxcAvailable = defaultProbeMxc();
+  }
+  return cachedMxcAvailable;
+}
+
+function memoProbeBwrap(): boolean {
+  if (cachedBwrapAvailable === undefined) {
+    cachedBwrapAvailable = defaultProbeBwrap();
+  }
+  return cachedBwrapAvailable;
+}
+
+function memoProbeNodePermission(): boolean {
+  if (cachedNodePermissionAvailable === undefined) {
+    cachedNodePermissionAvailable = probeNodePermission();
+  }
+  return cachedNodePermissionAvailable;
+}
+
 export function resolveCommandExecutor(options?: ResolveExecutorOptions): CommandExecutor {
   const requestedBackend = options?.backend ?? "auto";
   const probes = options?.probes;
   const allowed = options?.allowedCapabilities;
   const factories = options?.factories;
 
-  const probeMxc = probes?.probeMxc ?? defaultProbeMxc;
-  const probeBwrap = probes?.probeBwrap ?? defaultProbeBwrap;
-  const probeNode = probes?.probeNodePermission ?? probeNodePermission;
+  // Memoize only default capability probes; explicit `probes` overrides stay
+  // uncached so tests and callers can inject varying probe results.
+  const probeMxc = probes?.probeMxc ?? memoProbeMxc;
+  const probeBwrap = probes?.probeBwrap ?? memoProbeBwrap;
+  const probeNode = probes?.probeNodePermission ?? memoProbeNodePermission;
 
   const makePlain = () => factories?.createPlain?.() ?? new PlainExecutor({ allowedCapabilities: allowed });
   const makeNodePerm = () => factories?.createNodePermission?.() ?? new NodePermissionExecutor({ allowedCapabilities: allowed });
@@ -54,6 +81,9 @@ export function resolveCommandExecutor(options?: ResolveExecutorOptions): Comman
   const makeBwrap = () => factories?.createBwrap?.() ?? new BwrapExecutor({ allowedCapabilities: allowed });
 
   if (requestedBackend === "none" || requestedBackend === "plain") {
+    console.warn(
+      `[perfgym] Sandbox backend '${requestedBackend}' disables command confinement; running unconfined via PlainExecutor.`,
+    );
     return makePlain();
   }
 
@@ -61,6 +91,9 @@ export function resolveCommandExecutor(options?: ResolveExecutorOptions): Comman
     if (probeMxc()) {
       return makeMxc();
     }
+    console.warn(
+      "[perfgym] Requested sandbox backend 'mxc' is unavailable; falling back to unconfined PlainExecutor.",
+    );
     return makePlain();
   }
 
@@ -68,6 +101,9 @@ export function resolveCommandExecutor(options?: ResolveExecutorOptions): Comman
     if (probeBwrap()) {
       return makeBwrap();
     }
+    console.warn(
+      "[perfgym] Requested sandbox backend 'bwrap' is unavailable; falling back to unconfined PlainExecutor.",
+    );
     return makePlain();
   }
 
@@ -75,6 +111,9 @@ export function resolveCommandExecutor(options?: ResolveExecutorOptions): Comman
     if (probeNode()) {
       return makeNodePerm();
     }
+    console.warn(
+      "[perfgym] Requested sandbox backend 'node-permission' is unavailable; falling back to unconfined PlainExecutor.",
+    );
     return makePlain();
   }
 

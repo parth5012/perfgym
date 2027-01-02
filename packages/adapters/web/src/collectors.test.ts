@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseBundleSize, parseLighthouseScores } from "./collectors/index.js";
+import { LighthouseCollector, parseBundleSize, parseLighthouseScores } from "./collectors/index.js";
 
 describe("bundle parser", () => {
   it("parses bytes", () => {
@@ -19,5 +19,16 @@ describe("lighthouse parser", () => {
   });
   it("returns zeros on bad input", () => {
     expect(parseLighthouseScores("nope").performance).toBe(0);
+  });
+  it("throws on malformed/truncated JSON containing 'categories'", () => {
+    expect(() => parseLighthouseScores('{"categories": {"performance": {')).toThrow(
+      /lighthouse output unparseable/,
+    );
+  });
+  it("LighthouseCollector throws instead of returning 0 on truncated JSON containing 'categories'", async () => {
+    const collector = new LighthouseCollector(
+      `node -e "process.stdout.write('{\\"categories\\": {')"`,
+    );
+    await expect(collector.collect()).rejects.toThrow(/lighthouse output unparseable/);
   });
 });

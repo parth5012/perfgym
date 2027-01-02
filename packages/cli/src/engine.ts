@@ -295,7 +295,7 @@ const normaliseMetrics = (config: Record<string, unknown>): PerfGymConfig["metri
 const normaliseSandbox = (config: Record<string, unknown>): PerfGymConfig["sandbox"] => {
   const block = asRecord(config.sandbox);
   const raw = block ? (block.commandBackend ?? block.command_backend) : undefined;
-  const valid = ["auto", "node-permission", "mxc", "bwrap", "none"] as const;
+  const valid = ["auto", "node-permission", "mxc", "bwrap", "none", "plain"] as const;
   const backend = typeof raw === "string" && (valid as readonly string[]).includes(raw)
     ? (raw as NonNullable<PerfGymConfig["sandbox"]>["command_backend"])
     : "auto";
@@ -956,6 +956,9 @@ export function runBaseline(
   return Effect.gen(function* () {
     const cwd = options.cwd ?? process.cwd();
     const config = loadConfig(cwd);
+    const executor = resolveCommandExecutor({
+      backend: config.sandbox?.commandBackend ?? config.sandbox?.command_backend,
+    });
 
     // 1. Run invariant gate
     const invariantExit = yield* Effect.exit(
@@ -963,6 +966,7 @@ export function runBaseline(
         command: config.invariants.command,
         cwd,
         timeoutMs: config.invariants.timeoutMs,
+        executor,
       }),
     );
 
@@ -1003,6 +1007,7 @@ export function runBaseline(
           ...(metric.requireChecksum === true ? { requireChecksum: true } : {}),
           // Ticket #86 / #104: resolved timer-stamp requirement.
           ...(requireTimerStamp !== undefined ? { requireTimerStamp } : {}),
+          executor,
         }),
       );
 
@@ -1238,6 +1243,7 @@ const EXIT_CODE_BY_ERROR_KIND: Readonly<Record<string, number>> = {
   UnknownDriverError: EXIT_USAGE,
   InvalidRunIdError: EXIT_USAGE,
   InvalidStepOptionError: EXIT_USAGE,
+  InvalidOptionError: EXIT_USAGE,
   RuleExistsError: EXIT_USAGE,
   RuleValidationError: EXIT_USAGE,
   // 3 — lock busy

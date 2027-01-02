@@ -438,7 +438,12 @@ export const PERFGYM_TOOLS: McpTool[] = [
         },
         dryRun: {
           type: "boolean",
-          description: "When true, preview promotion without writing",
+          description: "When true, preview promotion without writing (conflicts with yes: true)",
+        },
+        yes: {
+          type: "boolean",
+          description:
+            'Required (true) to write when promoting to "pack"; conflicts with dryRun: true',
         },
         format: FORMAT_PROPERTY,
       },
@@ -1129,11 +1134,25 @@ export class PerfGymMcpServer {
       case "perfgym_rules_promote": {
         return this.withRulesCoordinator(formatter, async (coordinator) => {
           // Pack graduation is a repo-wide change: preview unless the caller
-          // explicitly passes dryRun:false. The project-level promotion keeps
-          // its v0 default (apply unless dryRun:true).
+          // explicitly passes yes:true (or dryRun:false for backward compat).
+          // Passing both dryRun:true and yes:true is forwarded so the
+          // coordinator's validateDryRunAndYes fails loudly with
+          // RuleValidationError. The project-level promotion keeps its v0
+          // default (apply unless dryRun:true).
           const isPack = args.to === "pack";
-          const dryRun = isPack ? args.dryRun !== false : args.dryRun === true;
-          const yes = isPack ? args.dryRun === false : args.dryRun !== true;
+          let dryRun: boolean;
+          let yes: boolean;
+          if (args.dryRun === true && args.yes === true) {
+            dryRun = true;
+            yes = true;
+          } else if (isPack) {
+            const shouldWrite = args.yes === true || args.dryRun === false;
+            dryRun = !shouldWrite;
+            yes = shouldWrite;
+          } else {
+            dryRun = args.dryRun === true;
+            yes = args.dryRun !== true;
+          }
           const outcome = coordinator.handleRulesPromote({
             id: typeof args.id === "string" ? args.id : "",
             to: typeof args.to === "string" ? args.to : "",

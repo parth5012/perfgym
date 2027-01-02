@@ -976,4 +976,51 @@ ${metricOverride ?? ""}`,
       process.chdir(prevCwd);
     }
   });
+
+  it("rejects invalid numeric/boolean CLI flags loudly with exit code 2", async () => {
+    const cases: string[][] = [
+      ["baseline", "--samples", "abc", "--format", "json"],
+      ["baseline", "--samples", "0", "--format", "json"],
+      ["step", "--samples", "-1", "--format", "json"],
+      ["step", "--min-delta", "nope", "--format", "json"],
+      ["step", "--min-delta", "-0.5", "--format", "json"],
+      ["run", "--iterations", "0", "--format", "json"],
+      ["run", "--iterations", "abc", "--format", "json"],
+      ["benchmark", "--samples", "0", "--format", "json"],
+      ["rules", "override", "no-any-cast", "--enabled", "maybe", "--format", "json"],
+    ];
+    for (const args of cases) {
+      const res = await runCli(program, args);
+      expect(res.exitCode, `args=${args.join(" ")}`).toBe(2);
+      const doc = JSON.parse(res.stdout) as { error: { kind: string } };
+      expect(doc.error.kind).toBe("InvalidOptionError");
+    }
+  });
+
+  it("strips ANSI escape codes from component and ci JSON output", async () => {
+    const dir = setupGymDir({
+      invariantCommand:
+        "node -e 'console.error(String.fromCharCode(27)+`[31mboom`+String.fromCharCode(27)+`[0m`); process.exit(1)'",
+    });
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(dir);
+      const ciRes = await runCli(program, ["ci", "--format", "json"]);
+      expect(ciRes.exitCode).toBe(1);
+      expect(ciRes.stdout).not.toContain("\\u001b");
+      expect(JSON.parse(ciRes.stdout).markdown).toContain("boom");
+
+      const cfgPath = path.join(dir, ".perfgym.yaml");
+      fs.appendFileSync(
+        cfgPath,
+        '\ncomponents:\n  - name: "\\u001b[32mHero\\u001b[0m"\n    selector: "#hero"\n    metric: "render_duration_ms"\n    threshold: 10\n',
+        "utf8",
+      );
+      const compRes = await runCli(program, ["component", "--format", "json"]);
+      expect(compRes.stdout).not.toContain("\\u001b");
+      expect(JSON.parse(compRes.stdout).markdown).toContain("Hero");
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
 });

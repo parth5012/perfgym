@@ -208,6 +208,17 @@ export interface PerfGymConfig {
      * (defaults to 5 — the "top 5 anti-patterns" bound of FLAW-13).
      */
     readonly negativeMemorySize?: number;
+    /**
+     * Maximum number of optimization iterations (YAML `max_iterations`).
+     * Used as fallback when CLI `--iterations` is not explicitly provided.
+     */
+    readonly maxIterations?: number;
+    readonly max_iterations?: number;
+    /**
+     * Whether failed mutations roll back (YAML `rollback_on_failure`).
+     */
+    readonly rollbackOnFailure?: boolean;
+    readonly rollback_on_failure?: boolean;
   };
   /**
    * Benchmark-runner controls (tickets #53, #86, #103). The YAML spells them
