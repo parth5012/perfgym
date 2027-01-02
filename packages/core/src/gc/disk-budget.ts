@@ -215,7 +215,46 @@ export class DiskBudgetManager {
    */
   public evictLruToFit(options: EvictionOptions): EvictionResult {
     const estimatedNew = options.estimatedNewBytes ?? 0;
-    let currentTotal = this.totalSizeBytes();
+
+    const protectedSet = new Set<string>(options.protectedRunIds ?? []);
+    if (options.activeRunId) {
+      protectedSet.add(options.activeRunId);
+    }
+
+    interface CandidateWorktree {
+      runId: string;
+      wtPath: string;
+      sizeBytes: number;
+      lastUsedAt: number;
+    }
+
+    // Single O(N) pass: compute total size and collect evictable worktrees with their
+    // measured sizes so we never re-walk directory trees during sorting or eviction.
+    let currentTotal = 0;
+    const candidates: CandidateWorktree[] = [];
+    if (fs.existsSync(this.worktreesDir)) {
+      try {
+        const entries = fs.readdirSync(this.worktreesDir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (!entry.isSymbolicLink() && entry.isDirectory()) {
+            const runId = entry.name;
+            const wtPath = path.join(this.worktreesDir, runId);
+            const sizeBytes = this.getDirectorySize(wtPath);
+            currentTotal += sizeBytes;
+            if (!protectedSet.has(runId)) {
+              candidates.push({
+                runId,
+                wtPath,
+                sizeBytes,
+                lastUsedAt: 0,
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore read errors
+      }
+    }
 
     if (currentTotal + estimatedNew <= options.capBytes) {
       return {
@@ -225,35 +264,23 @@ export class DiskBudgetManager {
       };
     }
 
-    const protectedSet = new Set<string>(options.protectedRunIds ?? []);
-    if (options.activeRunId) {
-      protectedSet.add(options.activeRunId);
-    }
-
-    // Discover candidate worktrees in worktreesDir
-    const candidateRunIds: string[] = [];
-    if (fs.existsSync(this.worktreesDir)) {
-      try {
-        const entries = fs.readdirSync(this.worktreesDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (!entry.isSymbolicLink() && entry.isDirectory()) {
-            const runId = entry.name;
-            if (!protectedSet.has(runId)) {
-              candidateRunIds.push(runId);
-            }
-          }
+    // Populate lastUsedAt once per candidate (manifest entry first, else directory mtime).
+    for (const candidate of candidates) {
+      const manifestEntry = this.manifestData[candidate.runId];
+      if (manifestEntry) {
+        candidate.lastUsedAt = manifestEntry.lastUsedAt;
+      } else {
+        try {
+          const stat = fs.statSync(candidate.wtPath);
+          candidate.lastUsedAt = Math.floor(stat.mtimeMs);
+        } catch {
+          candidate.lastUsedAt = 0;
         }
-      } catch {
-        // Ignore read errors
       }
     }
 
-    // Sort candidate runIds by lastUsedAt ascending (oldest first)
-    candidateRunIds.sort((a, b) => {
-      const usageA = this.getWorktreeUsage(a);
-      const usageB = this.getWorktreeUsage(b);
-      return usageA.lastUsedAt - usageB.lastUsedAt;
-    });
+    // Sort candidates by lastUsedAt ascending (oldest first) using precomputed timestamps.
+    candidates.sort((a, b) => a.lastUsedAt - b.lastUsedAt);
 
     const repoRoot = options.repoRoot ?? path.resolve(this.worktreesDir, "..", "..");
     const gitExec =
@@ -268,9 +295,8 @@ export class DiskBudgetManager {
     const evictedRunIds: string[] = [];
     let freedBytes = 0;
 
-    for (const runId of candidateRunIds) {
-      const wtPath = path.join(this.worktreesDir, runId);
-      const dirSize = this.getDirectorySize(wtPath);
+    for (const candidate of candidates) {
+      const { runId, wtPath, sizeBytes: dirSize } = candidate;
 
       // Evict using git worktree remove
       try {
