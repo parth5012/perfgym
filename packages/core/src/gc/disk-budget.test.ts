@@ -447,5 +447,33 @@ describe("DiskBudgetManager (Ticket #59)", () => {
       const branchesMerged = execSync("git branch --list perfgym/eval-run-merged-branch", { cwd: repoDir, encoding: "utf8" });
       expect(branchesMerged).toContain("perfgym/eval-run-merged-branch");
     });
+
+    it("walks each unmanifested worktree directory at most once during evictLruToFit and preserves LRU order", () => {
+      const baseTime = 1_700_000_000;
+      const order = ["run-3", "run-0", "run-4", "run-1", "run-2"];
+      for (const [idx, runId] of order.entries()) {
+        const wt = path.join(gitWorktreesDir, runId);
+        fs.mkdirSync(wt, { recursive: true });
+        fs.writeFileSync(path.join(wt, "data.bin"), Buffer.alloc(100, idx + 1));
+        const tsNum = Number(runId.split("-")[1]);
+        const mtime = new Date((baseTime + tsNum * 10) * 1000);
+        fs.utimesSync(wt, mtime, mtime);
+      }
+
+      const manager = DiskBudgetManager.load(gitWorktreesDir);
+      const sizeSpy = vi.spyOn(manager, "getDirectorySize");
+
+      const result = manager.evictLruToFit({
+        capBytes: 250,
+        estimatedNewBytes: 0,
+        repoRoot: repoDir,
+        gitExec: () => "",
+      });
+
+      expect(sizeSpy).toHaveBeenCalledTimes(5);
+      expect(result.evictedRunIds).toEqual(["run-0", "run-1", "run-2"]);
+      expect(result.freedBytes).toBe(300);
+      expect(result.totalSizeBytes).toBe(200);
+    });
   });
 });

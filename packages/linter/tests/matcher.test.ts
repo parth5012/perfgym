@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { compileRuleMatcher, parseAndMatch, parseAndMatchSpec } from "../src/matcher.js";
+import {
+  compileRuleMatcher,
+  matchCompiledRule,
+  matchCompiledRulesOnRoot,
+  parseAndMatch,
+  parseAndMatchSpec,
+  parseSource,
+} from "../src/matcher.js";
 import { loadDefaultRules } from "../src/rules.js";
 
 describe("parseAndMatch", () => {
@@ -201,5 +208,27 @@ describe("parseAndMatchSpec structural tier (#137)", () => {
     );
     expect(notInsidePatternRes.error).toBeUndefined();
     expect(notInsidePatternRes.matches.map((m) => m.text)).toEqual(["bar(1)"]);
+  });
+
+  it("matchCompiledRule and matchCompiledRulesOnRoot evaluate multiple compiled specs on one SgRoot", () => {
+    const src = "for (const u of users) { await fetch(u); }\nconst r = items.find().filter((x) => x);\n";
+    const root = parseSource(src, "typescript");
+    const specs = [
+      { pattern: "fetch($$$ARGS)", inside: ["for_in_statement", "for_statement"] },
+      { pattern: "$COLL.find().filter($FN)" },
+      { pattern: "$$$" },
+    ];
+    const compiled = specs.map((s) => compileRuleMatcher(s));
+    const batch = matchCompiledRulesOnRoot(compiled, root);
+
+    expect(batch).toHaveLength(3);
+    expect(batch[0]!.matches.map((m) => m.text)).toEqual(["fetch(u)"]);
+    expect(batch[1]!.matches.map((m) => m.text)).toEqual(["items.find().filter((x) => x)"]);
+    expect(batch[2]!.error).toBeDefined();
+
+    const single = matchCompiledRule(compiled[0]!, root);
+    expect(single.matches.map((m) => ({ line: m.line, text: m.text }))).toEqual(
+      parseAndMatchSpec(specs[0]!, src, "typescript").matches.map((m) => ({ line: m.line, text: m.text })),
+    );
   });
 });

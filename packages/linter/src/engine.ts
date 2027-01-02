@@ -5,11 +5,17 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
+import type { SgRoot } from "@ast-grep/napi";
 import type { LintViolation, CommandExecutor } from "../../core/src/index.js";
 import type { AstRule } from "./index.js";
-import { parseAndMatchSpec } from "./matcher.js";
+import {
+  compileRuleMatcher,
+  matchCompiledRule,
+  parseSource,
+  type CompiledMatcher,
+} from "./matcher.js";
 import { totalPenalty, hasDisqualifier } from "./rules.js";
-import { TypecheckGate } from "./typecheck.js";
+import { TypecheckGate, type Tier2Result } from "./typecheck.js";
 
 export interface ScanResult {
   passed: boolean;
@@ -19,12 +25,78 @@ export interface ScanResult {
   scanErrors: string[];
 }
 
+export interface AstLinterEngineOptions {
+  /**
+   * Run Tier-2 full `tsc --noEmit` inside `scan()` by default.
+   * Defaults to `false` per ADR-007 (per-step scans run Tier-1 + config
+   * integrity only; pre-promotion / explicit lint callers opt into `tier2: true`).
+   */
+  tier2?: boolean;
+  /**
+   * Eagerly walk and hash protected config/test files in the constructor when
+   * `projectRoot` is provided. Defaults to `true` so tampering before the first
+   * `scan()` is always detected.
+   */
+  initBaseline?: boolean;
+}
+
+export interface ScanOptions {
+  /**
+   * Override whether Tier-2 full `tsc --noEmit` runs for this scan when
+   * `projectRoot` has a `tsconfig.json`. Defaults to the engine setting (`false`).
+   */
+  tier2?: boolean;
+}
+
+interface CompiledRuleEntry {
+  rule: AstRule;
+  compiled: CompiledMatcher | null;
+  compileError?: string;
+}
+
+function compileEntry(rule: AstRule): CompiledRuleEntry {
+  try {
+    return { rule, compiled: compileRuleMatcher(rule) };
+  } catch (err) {
+    return {
+      rule,
+      compiled: null,
+      compileError: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 function canonicalLanguage(lang: string): string {
   const normalized = lang.trim().toLowerCase();
   if (normalized === "ts") return "typescript";
   if (normalized === "js") return "javascript";
   if (normalized === "kt" || normalized === "kts") return "kotlin";
   return normalized;
+}
+
+function canonicalMatcherKey(lang: string): string {
+  const normalized = lang.trim().toLowerCase();
+  switch (normalized) {
+    case "ts":
+    case "typescript":
+      return "typescript";
+    case "js":
+    case "javascript":
+      return "javascript";
+    case "tsx":
+    case "jsx":
+      return "tsx";
+    case "html":
+      return "html";
+    case "css":
+      return "css";
+    case "kt":
+    case "kts":
+    case "kotlin":
+      return "kotlin";
+    default:
+      return lang;
+  }
 }
 
 function ruleMatchesFileLanguage(ruleLanguage: string | undefined, fileLanguage: string): boolean {
@@ -58,25 +130,50 @@ function languageForFile(file: string): string {
 
 export class AstLinterEngine {
   private rules: AstRule[];
+  private compiledRules: CompiledRuleEntry[];
   private typecheck: TypecheckGate;
   private projectRoot: string | null;
+  private defaultTier2: boolean;
 
-  constructor(rules: AstRule[] = [], projectRoot?: string, executor?: CommandExecutor) {
+  constructor(
+    rules: AstRule[] = [],
+    projectRoot?: string,
+    executor?: CommandExecutor,
+    options?: AstLinterEngineOptions,
+  ) {
     this.rules = rules.filter((r) => r.enabled !== false);
+    this.compiledRules = this.rules.map(compileEntry);
     this.projectRoot = projectRoot ?? null;
+    this.defaultTier2 = options?.tier2 ?? false;
     this.typecheck = new TypecheckGate(undefined, executor);
+    if (this.projectRoot && options?.initBaseline !== false) {
+      this.typecheck.initBaseline(this.projectRoot);
+    }
+  }
+
+  public initBaseline(): this {
     if (this.projectRoot) {
       this.typecheck.initBaseline(this.projectRoot);
     }
+    return this;
   }
 
   public addRule(rule: AstRule): void {
     if (rule.enabled !== false) {
       this.rules.push(rule);
+      this.compiledRules.push(compileEntry(rule));
     }
   }
 
-  public async scan(files: string[]): Promise<ScanResult> {
+  /**
+   * Explicit Tier-2 full `tsc --noEmit` gate (ADR-007 pre-promotion check).
+   */
+  public async runTier2Typecheck(projectRoot?: string): Promise<Tier2Result> {
+    const root = projectRoot ?? this.projectRoot ?? undefined;
+    return await this.typecheck.tier2Run(root);
+  }
+
+  public async scan(files: string[], options?: ScanOptions): Promise<ScanResult> {
     const violations: LintViolation[] = [];
     const typeErrors: string[] = [];
     const scanErrors: string[] = [];
@@ -90,6 +187,8 @@ export class AstLinterEngine {
         }
       }
     }
+
+    type CachedParse = { root: SgRoot; error?: never } | { root?: never; error: string };
 
     for (const file of files) {
       let content: string;
@@ -111,10 +210,36 @@ export class AstLinterEngine {
         }
       }
 
-      for (const rule of this.rules) {
+      const parsedRoots = new Map<string, CachedParse>();
+
+      for (const entry of this.compiledRules) {
+        const { rule, compiled, compileError } = entry;
         if (!ruleMatchesFileLanguage(rule.language, language)) continue;
+
+        if (compileError !== undefined || compiled === null) {
+          scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${compileError ?? "Invalid rule"}`);
+          continue;
+        }
+
         const lang = rule.language ?? language;
-        const result = parseAndMatchSpec(rule, content, lang);
+        const cacheKey = canonicalMatcherKey(lang);
+        let parsed = parsedRoots.get(cacheKey);
+        if (!parsed) {
+          try {
+            parsed = { root: parseSource(content, lang) };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            parsed = { error: message };
+          }
+          parsedRoots.set(cacheKey, parsed);
+        }
+
+        if (parsed.error !== undefined) {
+          scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${parsed.error}`);
+          continue;
+        }
+
+        const result = matchCompiledRule(compiled, parsed.root);
         if (result.error) {
           scanErrors.push(`Rule "${rule.id}" failed on ${file}: ${result.error}`);
           continue;
@@ -134,8 +259,9 @@ export class AstLinterEngine {
       }
     }
 
-    // Tier 2 full typecheck (only if project root available).
-    if (this.projectRoot) {
+    // Tier 2 full typecheck (ADR-007: opt-in only; skipped on per-step scans by default).
+    const runTier2 = options?.tier2 ?? this.defaultTier2;
+    if (runTier2 && this.projectRoot) {
       const tsconfig = join(this.projectRoot, "tsconfig.json");
       if (existsSync(tsconfig)) {
         const tier2 = await this.typecheck.tier2Run(this.projectRoot);

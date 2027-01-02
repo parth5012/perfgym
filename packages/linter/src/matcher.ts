@@ -83,6 +83,8 @@ export interface AstMatcherSpec {
   notInsidePattern?: string | string[];
 }
 
+export type CompiledMatcher = string | { rule: Record<string, unknown> };
+
 function toLang(language: string): string {
   const normalized = language.trim().toLowerCase();
   switch (normalized) {
@@ -110,6 +112,14 @@ function toLang(language: string): string {
   }
 }
 
+/**
+ * Resolve a `MatcherLanguage` alias to its canonical ast-grep language identifier.
+ * Useful for grouping rules that share a single parsed `SgRoot`.
+ */
+export function resolveMatcherLanguage(language: MatcherLanguage): string {
+  return toLang(language);
+}
+
 function toKinds(value: string | string[] | undefined): string[] {
   if (value === undefined) return [];
   const list = Array.isArray(value) ? value : [value];
@@ -130,7 +140,7 @@ function relationOperand(kinds: readonly string[]): Record<string, unknown> {
  * Throws when the spec selects nothing (no pattern and no kind) so callers see
  * a real error instead of a silent zero-match scan.
  */
-export function compileRuleMatcher(spec: AstMatcherSpec): string | { rule: Record<string, unknown> } {
+export function compileRuleMatcher(spec: AstMatcherSpec): CompiledMatcher {
   const pattern = spec.pattern?.trim();
   const kind = spec.kind?.trim();
   const inside = toKinds(spec.inside);
@@ -201,13 +211,16 @@ export function parseSource(sourceCode: string, language: MatcherLanguage): SgRo
   return parse(toLang(language) as never, sourceCode);
 }
 
-function matchAll(
-  matcher: string | { rule: Record<string, unknown> },
-  sourceCode: string,
-  language: MatcherLanguage,
+/**
+ * Run a pre-compiled ast-grep matcher against an already-parsed `SgRoot`.
+ * Returns a result object so callers can distinguish "no matches" from
+ * "scan failure" without catching exceptions.
+ */
+export function matchCompiledRule(
+  matcher: CompiledMatcher,
+  root: SgRoot,
 ): ParseAndMatchResult {
   try {
-    const root: SgRoot = parseSource(sourceCode, language);
     const nodes = root.root().findAll(matcher as never);
     const matches: AstMatch[] = nodes.map((node) => {
       const range = node.range();
@@ -221,6 +234,31 @@ function matchAll(
       };
     });
     return { matches };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { matches: [], error: message };
+  }
+}
+
+/**
+ * Run multiple pre-compiled ast-grep matchers against an already-parsed `SgRoot`
+ * (parse-once batch evaluation).
+ */
+export function matchCompiledRulesOnRoot(
+  matchers: readonly CompiledMatcher[],
+  root: SgRoot,
+): ParseAndMatchResult[] {
+  return matchers.map((matcher) => matchCompiledRule(matcher, root));
+}
+
+function matchAll(
+  matcher: CompiledMatcher,
+  sourceCode: string,
+  language: MatcherLanguage,
+): ParseAndMatchResult {
+  try {
+    const root: SgRoot = parseSource(sourceCode, language);
+    return matchCompiledRule(matcher, root);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { matches: [], error: message };
@@ -256,7 +294,7 @@ export function parseAndMatchSpec(
   sourceCode: string,
   language: MatcherLanguage,
 ): ParseAndMatchResult {
-  let matcher: string | { rule: Record<string, unknown> };
+  let matcher: CompiledMatcher;
   try {
     matcher = compileRuleMatcher(spec);
   } catch (err) {
